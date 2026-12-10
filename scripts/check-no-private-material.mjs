@@ -17,7 +17,8 @@ const markers = [
 const root = resolve(process.argv[2] ?? ".");
 const self = fileURLToPath(import.meta.url);
 // .commons/ is the gateway's runtime data (gitignored): recorded traffic may quote anything, and it is never committed.
-const skip = new Set(["node_modules", ".git", ".commons", "__pycache__"]); // __pycache__: Python bytecode of the tool tests, regenerated and gitignored
+// __pycache__: Python bytecode of the tool tests; .superpowers: the coding agent's local plan workspace (never committed)
+const skip = new Set(["node_modules", ".git", ".commons", "__pycache__", ".superpowers"]);
 const hits = [];
 
 function walk(dir) {

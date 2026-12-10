@@ -29,3 +29,6 @@ docs/model-options.md
 docs/diagrams/
 src/tools/openwebui/linkedin_toolkit/
 src/tools/openwebui/tel_aviv_weather/
+
+# The coding agent's local plan workspace
+.superpowers/
