@@ -196,6 +196,17 @@ timezone: Asia/Jerusalem
   expect(loadConfig(write(clients), { A: "k" }, { allowMissingKeys: true }).clients.claude!.token).toBe("");
 });
 
+test("clients.<name>.limits: daily_usd and rpm parse; absent = no cap; negative or zero refused", () => {
+  const base = "providers:\n  a: { kind: anthropic, key: $A }\n";
+  const env = { A: "k", H: "hermes-token-0123456789" };
+  const cfg = (limits: string) => loadConfig(write(`${base}clients:\n  hermes: { token: $H${limits} }\n`), env);
+  expect(cfg(", limits: { daily_usd: 1, rpm: 20 }").clients.hermes!.limits).toEqual({ daily_usd: 1, rpm: 20 });
+  expect(cfg("").clients.hermes!.limits).toBeUndefined();
+  expect(() => cfg(", limits: { daily_usd: -1 }")).toThrow(ConfigError);
+  expect(() => cfg(", limits: { rpm: 0 }")).toThrow(ConfigError);
+  expect(() => cfg(", limits: { rpm: 1.5 }")).toThrow(ConfigError);
+});
+
 test("listen_extra: a non-empty list is a ConfigError naming the field (a container reaches 127.0.0.1 via host.docker.internal); empty or absent is fine", () => {
   const base = "providers:\n  a: { kind: anthropic, key: $A }\n";
   expect(() => loadConfig(write(`${base}listen_extra: ["0.0.0.0"]\n`), { A: "k" })).toThrow(ConfigError);

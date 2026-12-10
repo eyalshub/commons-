@@ -25,6 +25,7 @@ Where Commons stands, milestone by milestone. A milestone starts from a need see
 | Jev router | Jev decides first messages and checks every turn, with the ladder and the rules as fallbacks | Off until `routing.jev` is configured |
 | Chef agent | Cited cookbook tools on `/tools` and an Open WebUI preset | Acceptance on the real corpus |
 | Outside agents | OpenClaw beside Commons: sandboxed, Commons as its only provider, a read-only agent live | The write agent, with approval and a branch return |
+| Per-client budgets | A daily USD cap and a requests-per-minute cap on each client profile, beside the global cap | Hermes as the first client to use them |
 
 ## In progress
 
@@ -33,7 +34,6 @@ Where Commons stands, milestone by milestone. A milestone starts from a need see
 
 ## Next
 
-- **Per-client budgets:** a daily cap and a rate limit for each client token, beside the global cap, so one runaway agent cannot spend the whole day's budget.
 - **Evals over live traffic (M12):** loop and tool-error detection, a sampled live judge, quality-drop alerts.
 - **LLM wiki (M13):** research pages built from web-search turns, readable by the model and on the dashboard.
 - **Context editing:** clear old tool results inside Commons, and cleaner page extraction on `/tools`.

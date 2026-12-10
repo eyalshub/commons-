@@ -2,6 +2,10 @@
 
 Notable changes, newest first. Planned work is in [ROADMAP.md](ROADMAP.md).
 
+## Unreleased
+
+- **Per-client budgets:** each client profile can set `limits: { daily_usd, rpm }`. Over its daily budget a client gets 403 `client_spend_cap`; over its rate, 429 `client_rate_limit` with `Retry-After`. The global cap still applies to everyone.
+
 ## 0.1.0 · 2026-12-10
 
 The first tagged release: everything built from October to December 2026, listed below by month.

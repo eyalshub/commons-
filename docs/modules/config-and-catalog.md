@@ -82,4 +82,6 @@ Passing output ends with every test file passed (counts change; the suite is the
 - M6.5: a hand-built `Config` literal also needs `discovery: { refresh_hours: 6 }`; M7: and `routing: { fallback: true }`; M7.5: and `tools: { reach: { enabled: false, command: "agent-reach", timeout_s: 60, max_chars: 20000, concurrency: 4 } }`. M10.6: and `measure: { tool_result_warn_chars: 30000, search_tools: ["search_web"], baselines_dir: "docs/notes/baselines", review_model: null, review_max_chars: 12000 }` (the nine hand-built test configs were updated). `price()` is defined for a discovered name, so "unknown" now means neither yaml nor any list has it; a `:free` model is `{ in: 0, out: 0 }`; a discovered entry with an empty price (`{}`) is undefined, as unknown.
 - Node runs `.ts` with type stripping only: no parameter properties, enums or namespaces anywhere in `src/`.
 
+**Row 11 (2026-12-09):** `ClientProfile.limits?: { daily_usd?, rpm? }` (`daily_usd` ≥ 0, `rpm` a positive integer, both optional); `defaultConfigText` and `commons.example.yaml` gain one comment line under `spend:`. See [client-limits.md](client-limits.md).
+
 **M10.5 (2026-11-15):** see [stable-base.md](stable-base.md) for this module's part of the stable base (spend guard, skip_projects, backup).

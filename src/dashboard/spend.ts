@@ -89,16 +89,23 @@ export function checkSpend(db: DatabaseSync, config: Config, estimateUsd: number
  * Today's priced cost in `timeZone` of every row except dashboard own calls (M11 §6.4 / M10.5 §2.1). Without `catalog` (reports)
  * a row with an unknown price counts 0. A guard passes `catalog`: a row its snapshot cannot price is priced at today's catalog,
  * so a model whose price was added later is not free against the cap; a row no price covers still counts 0.
+ * With `profile`, only that client profile: its own rows, and own calls in the conversations it started.
  */
-export function spentTodayAll(db: DatabaseSync, timeZone: string, now: Date = new Date(), catalog?: Catalog): number {
+export function spentTodayAll(db: DatabaseSync, timeZone: string, now: Date = new Date(), catalog?: Catalog, profile?: string): number {
   const today = todayIn(timeZone, now);
+  // `profile` (row 11): the client's rows by their own request_meta.profile (a conversation's first row may have had no token, or
+  // another profile), plus Commons's own calls in the conversations that profile started
+  const mine =
+    profile === undefined
+      ? ""
+      : " and (m.profile = ? or (r.origin = 'commons' and r.conversation_id in (select conversation_id from conversation_meta where profile = ?)))";
   const rows = (
     db
       .prepare(
         `select ${PRICED_COLUMNS} from requests r ${PRICED_JOINS}
-       where r.at >= ? and r.at < ? and coalesce(r.purpose, '') not like '${DASHBOARD_PURPOSE}%' and r.conversation_id != ?`,
+       where r.at >= ? and r.at < ? and coalesce(r.purpose, '') not like '${DASHBOARD_PURPOSE}%' and r.conversation_id != ?${mine}`,
       )
-      .all(dayStart(today, timeZone), dayStart(addDays(today, 1), timeZone), DASHBOARD_CONVERSATION) as PricedRow[]
+      .all(dayStart(today, timeZone), dayStart(addDays(today, 1), timeZone), DASHBOARD_CONVERSATION, ...(profile === undefined ? [] : [profile, profile])) as PricedRow[]
   ).filter((r) => r.endpoint !== "count_tokens"); // priceRequests skips these without a line: filtered, its lines align with rows
   const priced = priceRequests(rows, SNAPSHOT_ONLY);
   let spent = priced.agent + priced.side + priced.overhead;

@@ -105,4 +105,6 @@ The server tests take about 1.5 s (the cooldown test waits 2.1 s): the disconnec
 - `createServer` does not bind the port; print the listening line after `listen` succeeds, and handle `EADDRINUSE` there.
 - The live smoke (above) decides the README's session-signal note; until then, treat `metadata.user_id` as the signal Claude Code sends.
 
+**Row 11 (2026-12-09):** step 3a0, after identity and before the global spend check: a profile with `limits` goes through `checkClient`; a refusal is 403 `client_spend_cap` or 429 `client_rate_limit` (with `Retry-After`) through `refuse`; a check error is logged as `client_limits.check_failed` and the request passes. `ServerDeps.clientWindow?`. See [client-limits.md](client-limits.md).
+
 **M10.5 (2026-11-15):** see [stable-base.md](stable-base.md) for this module's part of the stable base (spend guard, skip_projects, backup).

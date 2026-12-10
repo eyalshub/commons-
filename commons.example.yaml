@@ -39,6 +39,7 @@ memory:
 spend:                    # USD per local day over every request except dashboard actions
   warn_usd: 1             # one spend.warn event a day and a red Overview line; false = off
   hard_usd: 3             # new requests refused (403 spend_cap) until "Allow more today" or tomorrow; false = no limit
+                          # per client: clients.<name>.limits: { daily_usd: 1, rpm: 20 } (403 client_spend_cap, 429 client_rate_limit)
 
 backup:
   # dir: ~/commons-backups/db   # serve writes commons-<day>.db here daily; off while unset

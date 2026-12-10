@@ -158,6 +158,7 @@ export type ClientProfile = {
   project?: string;
   side_models: string[];
   session_header?: string;
+  limits?: { daily_usd?: number; rpm?: number }; // row 11: this client's own caps, beside spend.hard_usd
 };
 
 export class ConfigError extends Error {
@@ -274,6 +275,12 @@ const schema = z
               .string()
               .transform((h) => h.toLowerCase())
               .optional(), // node:http lower-cases header names
+            limits: z
+              .object({
+                daily_usd: z.number().nonnegative().optional(),
+                rpm: z.number().int().positive().optional(),
+              })
+              .optional(),
           })
           .transform((p) =>
             p.mode === "chat" ? { ...p, project: p.project ?? "personal" } : p,
@@ -647,6 +654,7 @@ memory:
 spend:                    # USD per local day over every request except dashboard actions
   warn_usd: 1             # one spend.warn event a day and a red Overview line; false = off
   hard_usd: 3             # new requests refused (403 spend_cap) until "Allow more today" or tomorrow; false = no limit
+                          # per client: clients.<name>.limits: { daily_usd: 1, rpm: 20 } (403 client_spend_cap, 429 client_rate_limit)
 
 backup:
   # dir: ~/commons-backups/db   # serve writes commons-<day>.db here daily; off while unset

@@ -12,6 +12,7 @@ Pages cite the spec and plan sections a module was built from (`spec §5.2`, `pl
 | [profiles](profiles.md) | Client tokens and chat mode: per-chat conversations, turns, side calls |
 | [redact-and-identity](redact-and-identity.md) | Secret masking; conversation and project identity |
 | [stable-base](stable-base.md) | Daily spend guard, per-project opt-out, backup, `serve` at logon |
+| [client-limits](client-limits.md) | Each client's daily budget and requests-per-minute cap |
 | [router](router.md) | `commons-auto`: binding a conversation to one model |
 | [smart-route](smart-route.md) | Chat routing: classifier, ladder, Jev, upgrades, step-aware tool routing |
 | [fallback](fallback.md) | The next model of the tier on 429, 5xx or no connection |

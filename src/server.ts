@@ -35,6 +35,7 @@ import {
   identify,
   type Identity,
 } from "./identity.ts";
+import { checkClient, RateWindow } from "./client-limits.ts";
 import { matchProfile, uiMemory } from "./profiles.ts";
 import type { RecordStore, RequestRecord, TypedError } from "./record.ts";
 import type { RouteTier } from "./route-rules.ts";
@@ -68,6 +69,7 @@ export type ServerDeps = {
   cooldowns?: Cooldowns; // M7: the per-model cooldown; serve builds one, tests pass their own
   worker?: { request(conversationId: string): boolean }; // M7 §10: the reflection worker's handle for the SessionEnd hook
   smart?: SmartState; // M11: per-process smart-routing state (regenerate detection, cap event day)
+  clientWindow?: RateWindow; // row 11: each client's requests of the last minute, made on first use
   spendWarned?: string; // M10.5 §2.3: the local day spend.warn was written for, so it is written once a day per process
 };
 const HOOK_ROUTE = "/v1/hooks/claude-code";
@@ -560,6 +562,18 @@ async function handle(
       .update(deps.store.mask(firstPersonText(body)))
       .digest("hex");
   const identityMs = Math.floor(since(identityStart));
+  // 3a0. the client's own caps (row 11), before the global ones: a capped agent loop stops here and leaves the day's budget to the others. Fails open.
+  if (endpoint !== "count_tokens" && matched?.profile.limits) {
+    const r = checkClient(
+      { db: deps.store.db, config: deps.config, catalog: deps.catalog, window: (deps.clientWindow ??= new RateWindow()), log },
+      matched.name,
+      matched.profile,
+    );
+    if (r) {
+      if (r.retryAfter !== undefined) res.setHeader("retry-after", String(r.retryAfter));
+      return refuse(format, r.status, r.code, r.message, identity.conversationId);
+    }
+  }
   // 3a. the day's spend (M10.5 §2.3), before any routing call so a refused request pays for none: over the limit refused, over warn one event a day; a token count is free. Fails open.
   if (endpoint !== "count_tokens") {
     let s: SpendLimit | undefined;
