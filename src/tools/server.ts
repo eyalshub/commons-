@@ -15,16 +15,26 @@ import { createReach, execFileRunner, REACH_DESCRIPTION, REACH_SCHEMAS, reachPat
 export const TOOLS_PREFIX = "/tools";
 /** `cookbook`: the opened corpus, or the Error from opening it (enabled but missing: 503 per call, NOT found on the probe). */
 export type ToolsDeps = { config: Config; event?: (e: EventInput) => void; run?: Runner; cookbook?: Cookbook | Error };
-export type Tools = { handle(req: IncomingMessage, res: ServerResponse): Promise<boolean>; probe(): Promise<string> };
-type Tool = ReachTool | CookbookTool;
+export type Tool = ReachTool | CookbookTool;
+export type CallResult = { status: number; body: unknown };
+export type Mounted = { reach: boolean; cookbook: boolean };
+export type Tools = {
+  handle(req: IncomingMessage, res: ServerResponse): Promise<boolean>;
+  probe(): Promise<string>;
+  /** Runs one already-validated call and records its events; `via` says which route it came in by. */
+  callTool(tool: Tool, input: Record<string, unknown>, client: string, via: "mcp" | "openapi"): Promise<CallResult>;
+  mounted: Mounted;
+};
 
 const BODY_LIMIT = 64 * 1024;
 const HEADERS = { "content-type": "application/json", "cache-control": "no-store" };
-const SCHEMAS = { ...REACH_SCHEMAS, ...COOKBOOK_SCHEMAS };
+export const SCHEMAS = { ...REACH_SCHEMAS, ...COOKBOOK_SCHEMAS };
 const isCookbookTool = (t: string): t is CookbookTool => (COOKBOOK_TOOLS as readonly string[]).includes(t);
+/** True when `tool` is a known tool of a mounted family. */
+export const isMounted = (tool: string, mounted: Mounted): tool is Tool => Object.hasOwn(SCHEMAS, tool) && (isCookbookTool(tool) ? mounted.cookbook : mounted.reach);
 
 /** The OpenAPI 3.1 document the UIs load; the operationId is the tool name they record (§5, §6). Lists only the mounted tools. */
-export function openapiDocument(serverUrl: string, mounted: { reach: boolean; cookbook: boolean } = { reach: true, cookbook: false }): Record<string, unknown> {
+export function openapiDocument(serverUrl: string, mounted: Mounted = { reach: true, cookbook: false }): Record<string, unknown> {
   return {
     openapi: "3.1.0",
     info: { title: "Commons tools", version: "1", description: [mounted.reach && REACH_DESCRIPTION, mounted.cookbook && COOKBOOK_DESCRIPTION].filter(Boolean).join(" ") },
@@ -45,7 +55,24 @@ export function createTools(deps: ToolsDeps): Tools {
     return true;
   };
 
+  async function callTool(tool: Tool, input: Record<string, unknown>, client: string, via: "mcp" | "openapi"): Promise<CallResult> {
+    const start = performance.now();
+    if (isCookbookTool(tool)) {
+      const out = cookbookCall(deps.cookbook!, tool, input);
+      const found = out.status === 200 && (out.body as { found?: unknown }).found === true;
+      event({ kind: "tool", code: "tools.cookbook", json: { tool, ms: Math.round(performance.now() - start), ok: out.status === 200, found, client, via } });
+      if (out.status !== 200) event({ kind: "error", code: "tools.failed", owner: "commons", retry: "unknown", message: `${tool}: ${(out.body as { error: string }).error}` });
+      return out;
+    }
+    const out = await reacher.call(tool, input);
+    if (out.reached) event({ kind: "tool", code: "tools.reach", json: { tool, ms: Math.round(performance.now() - start), ok: out.ok, exit: out.exit, client, via } });
+    if (out.status !== 200) event({ kind: "error", code: "tools.failed", owner: "commons", retry: "unknown", message: `${tool}: ${(out.body as { error: string }).error}` });
+    return out;
+  }
+
   return {
+    callTool,
+    mounted,
     async handle(req, res) {
       const path = (req.url ?? "").split("?")[0]!;
       if (path !== TOOLS_PREFIX && !path.startsWith(`${TOOLS_PREFIX}/`)) return false;
@@ -55,9 +82,8 @@ export function createTools(deps: ToolsDeps): Tools {
         return json(res, 401, { error: "a client profile token is required" });
       }
       if (req.method === "GET" && path === `${TOOLS_PREFIX}/openapi.json`) return json(res, 200, openapiDocument(`http://${req.headers.host}${TOOLS_PREFIX}`, mounted));
-      const tool = path.slice(TOOLS_PREFIX.length + 1) as Tool;
-      const isCookbook = isCookbookTool(tool);
-      if (req.method !== "POST" || !Object.hasOwn(SCHEMAS, tool) || !(isCookbook ? mounted.cookbook : mounted.reach)) return json(res, 404, { error: `no tool at ${req.method} ${path}` });
+      const tool = path.slice(TOOLS_PREFIX.length + 1);
+      if (req.method !== "POST" || !isMounted(tool, mounted)) return json(res, 404, { error: `no tool at ${req.method} ${path}` });
       let input: Record<string, unknown>;
       try {
         input = parse(SCHEMAS[tool], await readJson(req, BODY_LIMIT));
@@ -65,17 +91,7 @@ export function createTools(deps: ToolsDeps): Tools {
         if (e instanceof ApiError) return json(res, e.status, { error: e.message });
         throw e;
       }
-      const start = performance.now();
-      if (isCookbook) {
-        const out = cookbookCall(deps.cookbook!, tool, input);
-        const found = out.status === 200 && (out.body as { found?: unknown }).found === true;
-        event({ kind: "tool", code: "tools.cookbook", json: { tool, ms: Math.round(performance.now() - start), ok: out.status === 200, found, client: matched.name } });
-        if (out.status !== 200) event({ kind: "error", code: "tools.failed", owner: "commons", retry: "unknown", message: `${tool}: ${(out.body as { error: string }).error}` });
-        return json(res, out.status, out.body);
-      }
-      const out = await reacher.call(tool, input);
-      if (out.reached) event({ kind: "tool", code: "tools.reach", json: { tool, ms: Math.round(performance.now() - start), ok: out.ok, exit: out.exit, client: matched.name } });
-      if (out.status !== 200) event({ kind: "error", code: "tools.failed", owner: "commons", retry: "unknown", message: `${tool}: ${(out.body as { error: string }).error}` });
+      const out = await callTool(tool, input, matched.name, "openapi");
       return json(res, out.status, out.body);
     },
     async probe() {

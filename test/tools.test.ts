@@ -360,7 +360,7 @@ test("cookbook: POST /tools/dish_lookup → 200 with found and corpus; one tool 
     expect(body.versions.length).toBeGreaterThan(0);
     expect(body.corpus).toEqual({ imported_at: "2026-11-17T00:00:00.000Z", recipes: 12, pages: 2 });
     const ev = a.events().filter((e) => e.code === "tools.cookbook");
-    expect(ev.map((e) => JSON.parse(e.json as string))).toEqual([{ tool: "dish_lookup", ms: expect.any(Number), ok: true, found: true, client: "ui" }]);
+    expect(ev.map((e) => JSON.parse(e.json as string))).toEqual([{ tool: "dish_lookup", ms: expect.any(Number), ok: true, found: true, client: "ui", via: "openapi" }]);
     expect((await (await post(a.base, "pantry_match", { ingredients: ["eggs", "tomato"] })).json()) as object).toMatchObject({ found: true });
     expect((await (await post(a.base, "cookbook_read", { topic: "braising" })).json()) as object).toMatchObject({ found: true, title: "Cookbook:Braising" });
   } finally {
@@ -391,6 +391,25 @@ test("cookbook: enabled with a missing file → 503 { error: 'cookbook not found
     expect(await createTools({ config: a.config, cookbook: err }).probe()).toBe("tools: cookbook NOT found (cookbook not found: /nowhere/cookbook.db)");
   } finally {
     await a.close();
+  }
+});
+
+test("tool events carry via: openapi", async () => {
+  const a = await up(fakeRunner());
+  try {
+    await post(a.base, "reach_read", { url: "https://github.com/x" });
+    const [ev] = a.events().filter((e) => e.code === "tools.reach");
+    expect(JSON.parse(ev!.json as string).via).toBe("openapi");
+  } finally {
+    await a.close();
+  }
+  const c = await cookbookUp(fixtureCookbook());
+  try {
+    await post(c.base, "dish_lookup", { dish: "shakshuka" });
+    const [ev] = c.events().filter((e) => e.code === "tools.cookbook");
+    expect(JSON.parse(ev!.json as string).via).toBe("openapi");
+  } finally {
+    await c.close();
   }
 });
 
