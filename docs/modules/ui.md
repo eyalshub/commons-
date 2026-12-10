@@ -132,3 +132,4 @@ Browser pass, stage 6: a scratch config (one `anthropic`-kind provider at `http:
 
 - M10.6 Task 13 (2026-12-09): a request on the Conversation page offers "Add to benchmark" (with an optional note: the kind of case) or "Remove from benchmark" when `r.benchmark` is set (`Act` actions `benchmark_add`, `benchmark_remove`; the page flips the button from the answer, no reload). Pages that do not get `benchmark` from their API (Models, Reflection) show neither. The Annotations label filter lists `benchmark`. Tests: `test/ui-lib.test.ts`.
 - M10.6 Task 14 (2026-12-09): Annotations page has a Candidates section (`candidatesModel`, `GET benchmark/candidates`, 30d top 20); rows link to the conversation, where Add to benchmark lives.
+- 2026-12-10: Compare shows "not comparable" for volume metrics across ranges of different length (see `baseline.md`).

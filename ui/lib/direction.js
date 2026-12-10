@@ -1,5 +1,8 @@
 // @ts-check
-// A hand copy of DIRECTION in src/baseline.ts (which way is better, per baseline metric); test/ui-lib.test.ts checks the two are equal.
+// A hand copy of DIRECTION and VOLUME_METRICS in src/baseline.ts (which way is better, per baseline metric; which metrics are totals); test/ui-lib.test.ts checks they are equal.
+
+/** Totals: across ranges of a different number of days they are "not comparable". */
+export const VOLUME = ["tool_calls_by_name", "oversized_tool_results", "agent_spend_usd", "side_spend_usd", "overhead_spend_usd", "cache_breaks"];
 
 /** @type {Record<string, "lower" | "higher" | "neutral">} */
 export const DIRECTION = {

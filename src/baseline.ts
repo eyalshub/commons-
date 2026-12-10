@@ -95,10 +95,19 @@ export const DIRECTION: Record<string, "lower" | "higher" | "neutral"> = {
   upstream_ttfb_ms_p50: "lower", upstream_ttfb_ms_p95: "lower",
 };
 
-export type DiffRow = { metric: string; a: number | null; b: number | null; change: number | null; verdict: "better" | "worse" | "same" | "changed" | "n/a" };
+/** Totals, not rates: they grow with the length of the range, so across ranges of different length neither side is better ("not comparable"). */
+export const VOLUME_METRICS = ["tool_calls_by_name", "oversized_tool_results", "agent_spend_usd", "side_spend_usd", "overhead_spend_usd", "cache_breaks"];
+/** Days in a baseline's range, both ends included. */
+const daysOf = (r: Baseline["range"]) => Math.round((Date.parse(r.to) - Date.parse(r.from)) / 86_400_000) + 1;
 
-/** One row per metric of either file, in BASELINE_METRICS order then any other: change = b − a; same when both are 0 or |change| < 1% of |a|; a neutral metric that moved is changed. */
+export type DiffRow = { metric: string; a: number | null; b: number | null; change: number | null; verdict: "better" | "worse" | "same" | "changed" | "not comparable" | "n/a" };
+
+/**
+ * One row per metric of either file, in BASELINE_METRICS order then any other: change = b − a; same when both are 0 or |change| < 1% of |a|; a neutral metric that moved is changed;
+ * a volume metric (VOLUME_METRICS) of ranges with a different number of days is "not comparable" (the change is still shown).
+ */
 export function diffBaselines(a: Baseline, b: Baseline): DiffRow[] {
+  const sameLength = daysOf(a.range) === daysOf(b.range);
   const names = [...new Set([...BASELINE_METRICS, ...Object.keys(a.metrics), ...Object.keys(b.metrics)])].filter((n) => n in a.metrics || n in b.metrics);
   return names.map((metric) => {
     const x = a.metrics[metric]?.value ?? null;
@@ -107,6 +116,7 @@ export function diffBaselines(a: Baseline, b: Baseline): DiffRow[] {
     const change = y - x;
     const dir = DIRECTION[metric];
     const same = (x === 0 && y === 0) || Math.abs(change) < 0.01 * Math.abs(x);
+    if (!sameLength && VOLUME_METRICS.includes(metric)) return { metric, a: x, b: y, change, verdict: "not comparable" };
     const verdict = same ? "same" : !dir ? "n/a" : dir === "neutral" ? "changed" : (change < 0) === (dir === "lower") ? "better" : "worse";
     return { metric, a: x, b: y, change, verdict };
   });

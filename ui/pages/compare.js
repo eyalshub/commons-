@@ -5,14 +5,18 @@ import { html, Load, table, empty } from "../lib/view.js";
 import { get } from "../lib/api.js";
 import { link } from "../lib/url.js";
 import { metricText } from "../lib/format.js";
-import { DIRECTION } from "../lib/direction.js";
+import { DIRECTION, VOLUME } from "../lib/direction.js";
+
+/** Days in a baseline range, both ends included; null for a file without one. @param {any} r */
+const daysOf = (r) => (r?.from && r?.to ? Math.round((Date.parse(r.to) - Date.parse(r.from)) / 86_400_000) + 1 : null);
 
 /**
  * The diff of two baselines as a table model, as diffBaselines in src/baseline.ts: change = b − a; same when both are 0 or |change| < 1% of |a|;
- * n/a when either side is n/a; a neutral metric that moved is "changed".
+ * n/a when either side is n/a; a neutral metric that moved is "changed"; a volume metric over ranges of different length is "not comparable".
  * @param {any} a @param {any} b @returns {import("../lib/view.js").TableModel}
  */
 export function compareView(a, b) {
+  const sameLength = daysOf(a.range) === daysOf(b.range);
   const names = [...new Set([...Object.keys(DIRECTION), ...Object.keys(a.metrics), ...Object.keys(b.metrics)])].filter((n) => n in a.metrics || n in b.metrics);
   return {
     columns: ["Metric", a.label, b.label, "Change", "Verdict"],
@@ -23,7 +27,7 @@ export function compareView(a, b) {
         change = y.value - x.value;
         const dir = DIRECTION[name];
         const same = (x.value === 0 && y.value === 0) || Math.abs(change) < 0.01 * Math.abs(x.value);
-        verdict = same ? "same" : !dir ? "n/a" : dir === "neutral" ? "changed" : (change < 0) === (dir === "lower") ? "better" : "worse";
+        verdict = !sameLength && VOLUME.includes(name) ? "not comparable" : same ? "same" : !dir ? "n/a" : dir === "neutral" ? "changed" : (change < 0) === (dir === "lower") ? "better" : "worse";
       }
       const sign = change !== null && change > 0 ? "+" : "";
       return {

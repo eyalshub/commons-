@@ -721,8 +721,8 @@ describe("stage 6 pages", () => {
 import { perToolTable, toolsView } from "../ui/pages/tools.js";
 import { compareView } from "../ui/pages/compare.js";
 import { questionTile } from "../ui/pages/overview.js";
-import { DIRECTION as UI_DIRECTION } from "../ui/lib/direction.js";
-import { DIRECTION } from "../src/baseline.ts";
+import { DIRECTION as UI_DIRECTION, VOLUME as UI_VOLUME } from "../ui/lib/direction.js";
+import { DIRECTION, VOLUME_METRICS } from "../src/baseline.ts";
 
 describe("M10.6 pages", () => {
   test("toolsView: the per-tool table, offered and never called, oversized results linked to their conversation, ≈ on the definitions' share", () => {
@@ -760,6 +760,14 @@ describe("M10.6 pages", () => {
 
   test("the UI direction table equals DIRECTION in src/baseline.ts", () => {
     expect(UI_DIRECTION).toEqual(DIRECTION);
+    expect([...UI_VOLUME].sort()).toEqual([...VOLUME_METRICS].sort());
+  });
+
+  test("compareView: a volume metric across ranges of different length is not comparable, as diffBaselines; files without a range compare as before", () => {
+    const file = (label: string, from: string, to: string, m: Record<string, number>) => ({ label, range: { from, to }, metrics: Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { value: v }])) });
+    const t = compareView(file("a", "2026-11-10", "2026-11-16", { agent_spend_usd: 1, cost_per_turn_usd_p50: 0.01 }), file("b", "2026-11-11", "2026-12-10", { agent_spend_usd: 19, cost_per_turn_usd_p50: 0.02 }));
+    expect(Object.fromEntries(t.rows.map((r) => [r.key, r.cells[4]]))).toEqual({ cost_per_turn_usd_p50: "worse", agent_spend_usd: "not comparable" });
+    expect(t.rows.find((r) => r.key === "agent_spend_usd")!.cls).toBeUndefined();
   });
 
   test("Overview cost per question tile: p50 with p95 beside it; n/a with its reason", () => {

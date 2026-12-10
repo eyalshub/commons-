@@ -62,3 +62,5 @@ npx vitest run test/dashboard-api.test.ts test/dashboard-security.test.ts
 - Stage 4 (Tools page) reads `GET tools`; `def_share` is an estimate (show "≈"), and `error_rate` is by text for OpenAI rows (record-and-turns.md, `textError`).
 - Stage 5 fills `Baseline.benchmark` from `--benchmark <eval_run_id>`; the flag is not in the CLI yet.
 - Process rule (§8, `docs/process.md`): a stage that changes behaviour cites a baseline diff in its `stages.md` line.
+
+- 2026-12-10: `diffBaselines` (and the Compare page's `compareView`, the same rule) marks a volume metric (`VOLUME_METRICS`: tool_calls_by_name, oversized_tool_results, agent/side/overhead_spend_usd, cache_breaks) "not comparable" when the two ranges have a different number of days (both ends counted): totals grow with the range, so better/worse would only measure its length. The change is still shown; rates and percentiles compare as before; the same length compares as before. `ui/lib/direction.js` carries a hand copy (`VOLUME`), checked equal by `ui-lib.test.ts`. Shortcut: equal length does not mean equal traffic; per-day or per-turn normalisation is the upgrade if that misleads.

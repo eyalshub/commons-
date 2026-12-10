@@ -2,7 +2,7 @@ import { test, expect } from "vitest";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Baseline, BASELINE_METRICS, buildBaseline, DIRECTION, diffBaselines, writeBaseline } from "../src/baseline.ts";
+import { type Baseline, BASELINE_METRICS, buildBaseline, DIRECTION, diffBaselines, VOLUME_METRICS, writeBaseline } from "../src/baseline.ts";
 import { openDb } from "../src/db.ts";
 import type { Range } from "../src/dashboard/metrics.ts";
 import { todayIn } from "../src/time.ts";
@@ -88,6 +88,17 @@ test("diff: lower is better for cost, higher for cache_read_share", () => {
   expect(row({ oversized_tool_results: 0 }, { oversized_tool_results: 0 }, "oversized_tool_results").verdict).toBe("same");
   expect(row({ agent_input_tokens_p50: 5000 }, { agent_input_tokens_p50: 5040 }, "agent_input_tokens_p50").verdict).toBe("same");
   expect(row({ agent_input_tokens_p50: 5000 }, { agent_input_tokens_p50: 5060 }, "agent_input_tokens_p50").verdict).toBe("worse");
+});
+
+test("diff: a volume metric across ranges of different length is not comparable; the same length and the non-volume metrics compare as before", () => {
+  const at = (from: string, to: string, v: Record<string, number | null>): Baseline => ({ ...withValues(v), range: { from, to } });
+  const rows = (a: Baseline, b: Baseline) => Object.fromEntries(diffBaselines(a, b).map((r) => [r.metric, r.verdict]));
+  const short = { agent_spend_usd: 1, tool_calls_by_name: 10, cache_breaks: 1, oversized_tool_results: 1, side_spend_usd: 1, overhead_spend_usd: 1, cost_per_turn_usd_p50: 0.01 };
+  const long = { agent_spend_usd: 19, tool_calls_by_name: 2000, cache_breaks: 40, oversized_tool_results: 40, side_spend_usd: 19, overhead_spend_usd: 19, cost_per_turn_usd_p50: 0.02 };
+  const v = rows(at("2026-11-10", "2026-11-16", short), at("2026-11-11", "2026-12-10", long));
+  for (const m of VOLUME_METRICS) expect(v[m], m).toBe("not comparable");
+  expect(v.cost_per_turn_usd_p50).toBe("worse");
+  expect(rows(at("2026-11-10", "2026-11-16", short), at("2026-11-17", "2026-11-23", long)).agent_spend_usd).toBe("worse");
 });
 
 test("diff: model_spend_share is neutral, a move is changed, never better or worse", () => {
