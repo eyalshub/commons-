@@ -5,6 +5,7 @@ import { readJson } from "../dashboard/http.ts";
 import type { EventInput } from "../events.ts";
 import { matchProfile } from "../profiles.ts";
 import type { Cookbook } from "./cookbook/cookbook.ts";
+import { handleMcp, MCP_PATH } from "./mcp.ts";
 import { COOKBOOK_DESCRIPTION, COOKBOOK_SCHEMAS, COOKBOOK_TOOLS, cookbookCall, cookbookPaths, cookbookProbe, type CookbookTool } from "./cookbook/schema.ts";
 import { createReach, execFileRunner, REACH_DESCRIPTION, REACH_SCHEMAS, reachPaths, type ReachTool, type Runner } from "./reach/reach.ts";
 
@@ -81,6 +82,7 @@ export function createTools(deps: ToolsDeps): Tools {
         event({ kind: "auth", code: "tools.auth", owner: "client", message: `no client profile matches the token of ${req.method} ${path}` });
         return json(res, 401, { error: "a client profile token is required" });
       }
+      if (path === MCP_PATH && deps.config.tools.mcp?.enabled) return handleMcp(req, res, { client: matched.name, tools: { callTool, mounted }, event });
       if (req.method === "GET" && path === `${TOOLS_PREFIX}/openapi.json`) return json(res, 200, openapiDocument(`http://${req.headers.host}${TOOLS_PREFIX}`, mounted));
       const tool = path.slice(TOOLS_PREFIX.length + 1);
       if (req.method !== "POST" || !isMounted(tool, mounted)) return json(res, 404, { error: `no tool at ${req.method} ${path}` });

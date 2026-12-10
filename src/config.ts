@@ -51,6 +51,7 @@ export type ToolsConfig = {
     concurrency: number;
   };
   cookbook: { enabled: boolean; db: string; max_chars: number };
+  mcp?: { enabled: boolean }; // /tools/mcp, the MCP endpoint (mcp-tool-server spec §5.2); optional so hand-built configs read as off
 }; // M7.5: /tools, agent-reach subprocesses; chef §5.3: the cookbook corpus
 export type GuardrailsConfig = {
   enabled: boolean;
@@ -408,6 +409,7 @@ const schema = z
             max_chars: z.number().int().min(100).default(20000),
           })
           .default({}),
+        mcp: z.object({ enabled: z.boolean().default(false) }).default({}),
       })
       .default({}),
     guardrails: z
@@ -715,6 +717,8 @@ tools:
     enabled: false          # true mounts the chef tools on /tools; build the file first (docs/modules/cookbook.md)
     db: ~/commons-data/cookbook.db
     max_chars: 20000        # cookbook_read page text
+  mcp:
+    enabled: false          # true serves MCP at /tools/mcp (Streamable HTTP, same client tokens); mounts nothing by itself
 
 guardrails:
   enabled: false            # passive sensor on new client requests

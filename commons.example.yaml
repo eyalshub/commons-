@@ -100,6 +100,8 @@ tools:
     enabled: false          # true mounts the chef tools on /tools; build the file first (docs/modules/cookbook.md)
     db: ~/commons-data/cookbook.db
     max_chars: 20000        # cookbook_read page text
+  mcp:
+    enabled: false          # true serves MCP at /tools/mcp (Streamable HTTP, same client tokens); mounts nothing by itself
 
 guardrails:
   enabled: false            # passive sensor on new client requests

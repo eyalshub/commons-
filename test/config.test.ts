@@ -267,7 +267,8 @@ test("block: a catalog entry under a blocked prefix of its provider is a config 
 
 test("config: tools defaults; memory.withheld_tools default includes reach_read, reach_search, reach_subtitle; timeout_s 0 is a ConfigError", () => {
   const c = loadConfig(write(base), { A: "k" });
-  expect(c.tools).toEqual({ reach: { enabled: false, command: "agent-reach", timeout_s: 60, max_chars: 20000, concurrency: 4 }, cookbook: { enabled: false, db: join(homedir(), "commons-data", "cookbook.db"), max_chars: 20000 } });
+  expect(c.tools).toEqual({ reach: { enabled: false, command: "agent-reach", timeout_s: 60, max_chars: 20000, concurrency: 4 }, cookbook: { enabled: false, db: join(homedir(), "commons-data", "cookbook.db"), max_chars: 20000 }, mcp: { enabled: false } });
+  expect(loadConfig(write(base + "tools: { mcp: { enabled: true } }\n"), { A: "k" }).tools.mcp).toEqual({ enabled: true });
   expect(c.memory.withheld_tools).toEqual(expect.arrayContaining(["search_web", "web_search_local", "fetch_url", "web_search", "webSearch", "WebSearch", "WebFetch", "reach_read", "reach_search", "reach_subtitle"]));
   expect(loadConfig(write(base + "tools: { reach: { enabled: true, command: /opt/agent-reach } }\n"), { A: "k" }).tools.reach).toMatchObject({ enabled: true, command: "/opt/agent-reach", timeout_s: 60 });
   for (const bad of ["timeout_s: 0", "max_chars: 50", "concurrency: 0", "concurrency: 33", "command: ''"]) {
