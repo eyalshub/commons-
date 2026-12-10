@@ -216,7 +216,7 @@ export async function startCommons(
 ${m.content}`) : null);
   const context = { db, store: memories, embedOf, limit: config.memory.inject_limit, budgetBytes: config.memory.inject_budget_bytes, timeoutMs: 300, today: () => "2026-10-21", timezone: config.timezone, log: (e: TypedError) => logs.push(e) };
   const deps: ServerDeps = { config, catalog: new Catalog(config, opts.discovered), runId: run.id, store, turns: new TurnTracker(store), context, log: (e, ids) => { logs.push(e); sink.log(e, ids); }, event: sink.event, onRequest: opts.onRequest, ...(opts.cooldowns ? { cooldowns: opts.cooldowns } : {}), ...(opts.hookWorker ? { worker: opts.hookWorker } : {}) };
-  if (config.tools.reach.enabled || opts.cookbook || opts.mcp) deps.tools = createTools({ config, event: sink.event, ...(opts.runner ? { run: opts.runner } : {}), ...(opts.cookbook ? { cookbook: opts.cookbook } : {}) });
+  if (config.tools.reach.enabled || opts.cookbook) deps.tools = createTools({ config, event: sink.event, ...(opts.runner ? { run: opts.runner } : {}), ...(opts.cookbook ? { cookbook: opts.cookbook } : {}) });
   const server = createServer(deps);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const port = (server.address() as AddressInfo).port;

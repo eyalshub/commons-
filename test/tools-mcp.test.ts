@@ -5,6 +5,7 @@ import { test, expect } from "vitest";
 import type { RunResult, Runner } from "../src/tools/reach/reach.ts";
 import { buildCorpus } from "../src/tools/cookbook/import.ts";
 import { openCookbook } from "../src/tools/cookbook/cookbook.ts";
+import { decodeHeaderValue } from "../src/tools/mcp.ts";
 import { startCommons } from "./helpers/mock-upstream.ts";
 
 const TOKEN = "t".repeat(16);
@@ -164,4 +165,136 @@ test("transport rules: GET and DELETE 405, an Origin 403, no token 401 with a to
   } finally {
     await off.close();
   }
+});
+
+test("an empty body is -32700; a long method name is cut in the event; a parse error never echoes the body", async () => {
+  const a = await up();
+  try {
+    const empty = await rpc(a, "");
+    expect([empty.status, ((await empty.json()) as Doc).error.code]).toEqual([400, -32700]);
+    await rpc(a, call(1, "m".repeat(500)));
+    await rpc(a, "SECRET-BODY-TEXT {");
+    const ev = a.events().filter((e) => e.code === "tools.mcp");
+    expect(ev).toHaveLength(3);
+    expect(ev[1].message.length).toBeLessThan(200);
+    expect(ev[1].message).not.toContain("m".repeat(101));
+    expect(ev[2].message).toContain("-32700");
+    expect(ev[2].message).not.toContain("SECRET-BODY-TEXT");
+  } finally {
+    await a.close();
+  }
+});
+
+test("a reach call that fails with a non-200 status is isError", async () => {
+  const a = await up(async () => ({ stdout: "garbage", stderr: "", code: 0, timedOut: false }));
+  try {
+    const r = (await (await rpc(a, call(1, "tools/call", { name: "reach_read", arguments: GH }))).json()) as Doc;
+    expect(r.result.isError).toBe(true);
+    expect(r.result.structuredContent.error).toBe("no JSON on stdout");
+  } finally {
+    await a.close();
+  }
+});
+
+// ---- 2026-07-28 ----
+const V = "2026-07-28";
+const modern = (a: Harness, method: string, params: Doc = {}, headers: Record<string, string> = {}, meta: Doc = { "io.modelcontextprotocol/protocolVersion": V, "io.modelcontextprotocol/clientCapabilities": {} }) =>
+  rpc(a, call(1, method, { ...params, _meta: meta }), { ...AUTH, "mcp-protocol-version": V, "mcp-method": method, ...(method === "tools/call" ? { "mcp-name": String(params.name) } : {}), ...headers });
+const body = async (r: Response) => (await r.json()) as Doc;
+
+test("server/discover", async () => {
+  const a = await up();
+  try {
+    const r = await modern(a, "server/discover");
+    expect(r.status).toBe(200);
+    const { result } = await body(r);
+    expect(result.resultType).toBe("complete");
+    expect(result.supportedVersions).toEqual([V]);
+    expect(result.ttlMs).toBe(3600000);
+    expect(result.cacheScope).toBe("public");
+    expect(result._meta["io.modelcontextprotocol/serverInfo"].name).toBe("commons");
+    expect(result.capabilities.tools).toBeDefined();
+  } finally {
+    await a.close();
+  }
+});
+
+test("modern ping and tools/list carry resultType and the cache fields, with the legacy tool names", async () => {
+  const a = await up();
+  try {
+    expect((await body(await modern(a, "ping"))).result).toEqual({ resultType: "complete" });
+    const legacy = await body(await rpc(a, call(1, "tools/list")));
+    const m = (await body(await modern(a, "tools/list"))).result;
+    expect(names({ result: m })).toEqual(names(legacy));
+    expect([m.resultType, m.ttlMs, m.cacheScope]).toEqual(["complete", 3600000, "public"]);
+  } finally {
+    await a.close();
+  }
+});
+
+test("modern tools/call has resultType and the same structuredContent as legacy; a base64 Mcp-Name matches", async () => {
+  const a = await up();
+  try {
+    const legacy = await body(await rpc(a, call(1, "tools/call", { name: "reach_read", arguments: GH })));
+    const m = (await body(await modern(a, "tools/call", { name: "reach_read", arguments: GH }))).result;
+    expect(m.resultType).toBe("complete");
+    expect(m.structuredContent).toEqual(legacy.result.structuredContent);
+    const b64 = await modern(a, "tools/call", { name: "reach_read", arguments: GH }, { "mcp-name": "=?base64?cmVhY2hfcmVhZA==?=" });
+    expect(b64.status).toBe(200);
+  } finally {
+    await a.close();
+  }
+});
+
+test("header errors are -32020", async () => {
+  const a = await up();
+  try {
+    const t = { name: "reach_read", arguments: GH };
+    const cases: Promise<Response>[] = [
+      modern(a, "ping", {}, { "mcp-protocol-version": "" }),
+      modern(a, "ping", {}, { "mcp-protocol-version": "2025-11-25" }),
+      modern(a, "ping", {}, { "mcp-method": "" }),
+      modern(a, "ping", {}, { "mcp-method": "tools/list" }),
+      modern(a, "tools/call", t, { "mcp-name": "" }),
+      modern(a, "tools/call", t, { "mcp-name": "reach_search" }),
+    ];
+    for (const r of await Promise.all(cases)) {
+      expect(r.status).toBe(400);
+      expect((await body(r)).error.code).toBe(-32020);
+    }
+    // a header that is absent altogether, not only empty
+    const bare = await rpc(a, call(1, "ping", { _meta: { "io.modelcontextprotocol/protocolVersion": V, "io.modelcontextprotocol/clientCapabilities": {} } }), AUTH);
+    expect([bare.status, (await body(bare)).error.code]).toEqual([400, -32020]);
+  } finally {
+    await a.close();
+  }
+});
+
+test("unsupported modern version is -32022; missing clientCapabilities is -32602", async () => {
+  const a = await up();
+  try {
+    const r = await modern(a, "ping", {}, { "mcp-protocol-version": "2027-01-01" }, { "io.modelcontextprotocol/protocolVersion": "2027-01-01", "io.modelcontextprotocol/clientCapabilities": {} });
+    const e = (await body(r)).error;
+    expect([r.status, e.code, e.data.supported, e.data.requested]).toEqual([400, -32022, [V], "2027-01-01"]);
+    const c = await modern(a, "ping", {}, {}, { "io.modelcontextprotocol/protocolVersion": V });
+    expect([c.status, (await body(c)).error.code]).toEqual([400, -32602]);
+  } finally {
+    await a.close();
+  }
+});
+
+test("session headers are ignored", async () => {
+  const a = await up();
+  try {
+    const r = await modern(a, "ping", {}, { "mcp-session-id": "x", "last-event-id": "1" });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("mcp-session-id")).toBeNull();
+  } finally {
+    await a.close();
+  }
+});
+
+test("decodeHeaderValue decodes the base64 sentinel and leaves other values alone", () => {
+  expect(decodeHeaderValue("=?base64?15PXqNeV158=?=")).toBe("דרון");
+  expect(decodeHeaderValue("reach_read")).toBe("reach_read");
 });

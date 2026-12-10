@@ -48,7 +48,7 @@ Run `npm test` (the counts are in the run, not here); `npx vitest run test/tools
 - **agent-reach's breaker**: after an upstream failure it pauses a channel for a while and answers `ok: false` with a "paused; retry later" error; Commons passes that through as a 200 with the error intact and does not retry.
 - **Channels out of scope**: `web` (Exa, stale copies), `v2ex` search (no search action), and the login-walled platforms (X, Xiaohongshu, Instagram, Facebook, LinkedIn, Boss, Xiaoyuzhou) until the user logs in through their own terminal; adding one is a code change to `SEARCH_CHANNELS` / `REACH_HOSTS`.
 - **A timed-out subprocess keeps running** until agent-reach's own `--timeout` or `execFile`'s kill (the same deadline) ends it; its slot is already free, so up to `concurrency` runs plus the stragglers can exist for a moment.
-- No memory tools yet. MCP (below) is legacy-era only for now: the 2026-07-28 era (`server/discover`, `_meta`) is not built, and `server/discover` answers `-32601`.
+- No memory tools yet. MCP (below) serves both the legacy and the 2026-07-28 eras.
 - Output is cut by JavaScript string length (UTF-16 units), not bytes or tokens; `max_chars` is per item, not per response, so twenty items can still be 400 000 chars.
 - `servers[0].url` trusts the request's `Host` header; on the loopback listener that is the address the UI itself used.
 
@@ -84,10 +84,11 @@ The code moved from `src/tools.ts`, `src/cookbook.ts` and `src/cookbook-import.t
 
 Each folder has an `AGENTS.md` with its tools, how to use them and how to test them.
 
-## MCP (2026-12-10, legacy era)
+## MCP (2026-12-10, legacy and 2026-07-28 eras)
 
 - What: `POST /tools/mcp` (`src/tools/mcp.ts`), MCP over Streamable HTTP, stateless, JSON answers only (no session id; GET and DELETE are 405). It lists and calls the same mounted tools as the OpenAPI route through the same `callTool` (events carry `via: "mcp"`). A client token is required as on every `/tools` path; a request with an `Origin` is 403.
 - Config: `tools.mcp.enabled` (default `false`; off, the path is a 404). It mounts nothing by itself: reach or the cookbook must be on as before.
-- Legacy era: `initialize` answers the client's version when it is 2025-03-26, 2025-06-18 or 2025-11-25, else 2025-11-25; then `tools/list`, `tools/call`, `ping`, and notifications (202). A bad argument is a result with `isError: true` naming the field; an unknown or unmounted tool is `-32602`; a non-200 or `ok: false` answer is `isError`. Parse failure 400 `-32700`; batch or not JSON-RPC 2.0 400 `-32600`; unsupported `MCP-Protocol-Version` 400 `-32022`; unknown method 404 `-32601` (also `server/discover`, until the 2026-07-28 era lands). Every 400/404 records a `tools.mcp` error event (code and method, never the body).
+- Legacy era: `initialize` answers the client's version when it is 2025-03-26, 2025-06-18 or 2025-11-25, else 2025-11-25; then `tools/list`, `tools/call`, `ping`, and notifications (202). A bad argument is a result with `isError: true` naming the field; an unknown or unmounted tool is `-32602`; a non-200 or `ok: false` answer is `isError`. Parse failure 400 `-32700`; batch or not JSON-RPC 2.0 400 `-32600`; unsupported `MCP-Protocol-Version` 400 `-32022`; unknown method 404 `-32601` (also `server/discover` on the legacy path); an empty body is 400 `-32700`. Every 400/404 records a `tools.mcp` error event (code and method cut to 100 characters, never the body).
+- Modern era (2026-07-28): a request whose `params._meta` has `io.modelcontextprotocol/protocolVersion` is modern (no handshake). Checks, each 400: version not `2026-07-28` is `-32022` (`data.supported`, `data.requested`); `MCP-Protocol-Version` header not equal to the `_meta` version, `Mcp-Method` not equal to `method`, or on `tools/call` `Mcp-Name` not equal to `params.name` (a `=?base64?...?=` value is decoded first) is `-32020`; missing `_meta` clientCapabilities is `-32602`. Every result carries `resultType: "complete"`; `server/discover` (supportedVersions, capabilities, serverInfo in `_meta`, instructions) and `tools/list` add `ttlMs: 3600000`, `cacheScope: "public"`. `Mcp-Session-Id` and `Last-Event-ID` are ignored.
 - Register in Claude Code: `claude mcp add --transport http commons http://127.0.0.1:4000/tools/mcp --header "Authorization: Bearer <client token>"`. In Open WebUI: Admin, External Tools, type MCP (Streamable HTTP), URL `http://host.docker.internal:4000/tools/mcp`, Bearer auth with its client token.
 - Test: `npx vitest run test/tools-mcp.test.ts`.
