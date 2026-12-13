@@ -65,6 +65,8 @@ From `test/helpers/mock-upstream.ts`:
 - **M6.5: `record.price_failed` joins `REQUEST_PATH_CODES`** (metrics.md), like `record.context_items_failed`: a Commons failure on the request path that leaves the client's answer whole.
 - **SSE single scan** (carried nit): `sse.ts` now walks each new byte range once for `\n` and tests its neighbours for `\n\n` / `\r\n\r\n`, keeping the scan position across chunks; a 2 MB CRLF chunk of 36-byte events parses in well under 500 ms (the old code took ~25 ms for 2 000 events and grew quadratically).
 
+- **A client that left before forwarding is not called for** (Commons App Stage 1 review, 2026-12-13): the response's `close` listener is registered just before `forward`, so a Stop during smart routing or the memory step closed earlier and was missed; right after the listener, `res.destroyed` (or its socket's) aborts the controller, so `forward` makes no paid call. Applies to `/v1` and the app chat alike. Test: `app chat: Stop while the classifier is still deciding sends no chat-model call`.
+
 ## 4. How to test
 
 ```bash

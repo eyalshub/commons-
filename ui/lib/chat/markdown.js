@@ -254,9 +254,9 @@ function parseInline(s, depth) {
   return out;
 }
 
-/** The Copy button of a code block; says "Copied" for a moment after. @extends {Component<{ text: string }, { copied: boolean }>} */
+/** A Copy button (a code block's by default; `label` names another); says "Copied" for a moment after. @extends {Component<{ text: string, label?: string }, { copied: boolean }>} */
 export class Copy extends Component {
-  /** @param {{ text: string }} props */
+  /** @param {{ text: string, label?: string }} props */
   constructor(props) {
     super(props);
     this.state = { copied: false };
@@ -271,7 +271,7 @@ export class Copy extends Component {
   }
 
   render() {
-    return html`<button type="button" class="btn btn-ghost md-copy" aria-live="polite" onClick=${this.onClick}>${this.state.copied ? t("md.copied") : t("md.copy")}</button>`;
+    return html`<button type="button" class="btn btn-ghost md-copy" onClick=${this.onClick}>${this.state.copied ? t("md.copied") : (this.props.label ?? t("md.copy"))}</button>`;
   }
 }
 

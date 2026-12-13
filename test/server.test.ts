@@ -1581,6 +1581,28 @@ test("app chat: closing the response aborts upstream; the row is client.aborted"
   await vi.waitFor(() => expect(c.mock.calls[0]!.aborted).toBe(true));
 });
 
+test("app chat: Stop while the classifier is still deciding sends no chat-model call", async () => {
+  const classifier = (b: Obj) => b.messages?.[0]?.content === CLASSIFIER_SYSTEM;
+  const chat = await startApp({
+    models: [
+      { name: "m-fast", provider: "openai", tier: "fast", price: { in: 0.1, out: 0.4 } },
+      { name: "m-bal", provider: "openai", tier: "balanced", price: { in: 1, out: 4 } },
+      { name: "m-deep", provider: "openai", tier: "deep", price: { in: 3, out: 15 } },
+    ],
+    aliases: { "commons-auto": { pick: "balanced" } },
+    routing: { fallback: true, smart: true, classifier: "m-fast", classifier_timeout_ms: 2000, classifier_max_chars: 4000, daily_cap_usd: null, min_confidence: 0.7, signals: true },
+    reply: (b) => (classifier(b) ? { content: [{ role: "assistant", content: '{"tier":"deep","confidence":0.9,"reason":"test"}' }], delayMs: 300 } : undefined),
+  });
+  const ac = new AbortController();
+  const pending = chat({ ...APP_BODY, model: "commons-auto" }, ac.signal).then((r) => r.body?.cancel(), () => undefined);
+  await new Promise((r) => setTimeout(r, 100));
+  ac.abort();
+  await pending;
+  await new Promise((r) => setTimeout(r, 600));
+  const sent = c.mock.calls.map((x) => (x as Obj).body?.model);
+  expect(sent.filter((m) => m !== "m-fast")).toEqual([]);
+});
+
 test("a /v1 request can never select the app profile", async () => {
   await c.close();
   c = await startCommons(OPENAI_LOOP, { clients: { app: { mode: "chat", project: "personal", side_models: [] }, claude: { token: "cc-token-0003", mode: "agent", side_models: [] } }, requireToken: true });

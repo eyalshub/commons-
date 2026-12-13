@@ -28,12 +28,16 @@ describe("launcher scripts (static)", () => {
     const allowed = [
       /^\$url = & node --env-file=\.env src\\cli\.ts dashboard 2>\$null \| Select-Object -Last 1$/,
       /^if \(\$url -notmatch '[^']+'\) \{$/,
-      /^Start-Process msedge -ArgumentList "--app=\$url"$/,
+      /^Start-Process msedge -ArgumentList "--app=\$url" -ErrorAction Stop$/,
       /^try \{ Start-Process \$url -ErrorAction Stop \} catch \{ Log "app: the default browser did not open" \}$/,
     ];
     const lines = code("launch.ps1").split("\n").map((l) => l.trim()).filter((l) => l.includes("$url"));
     expect(lines).toHaveLength(4);
     for (const l of lines) expect(allowed.some((r) => r.test(l)), l).toBe(true);
+  });
+
+  it("launch.ps1 finds Edge through Start-Process (App Paths), not Get-Command (PATH only)", () => {
+    expect(code("launch.ps1")).not.toMatch(/Get-Command msedge/i);
   });
 
   it("launch.ps1 skips docker when the three helpers already answer", () => {

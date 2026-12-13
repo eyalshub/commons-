@@ -36,6 +36,7 @@ export function footerModel(r) {
     const where = route.family && route.rung !== null && route.rung !== undefined ? t("chat.rung", { family: route.family, rung: route.rung }) : route.tier;
     const how = [where, route.decided_by].filter(Boolean).join(" · ");
     if (how) items.push(how);
+    if (route.reason) items.push(String(route.reason)); // visible text: a title is out of reach for keyboard and touch
   }
   if (done) items.push(done.cost_usd === null || done.cost_usd === undefined ? t("chat.costUnknown") : spendText(done.cost_usd, 0));
   const n = memory?.items?.length ?? 0;
@@ -44,6 +45,9 @@ export function footerModel(r) {
   if (done?.fallback) items.push(t("chat.fallback", { from: done.fallback.from }));
   return { items, recordHref: done?.conversation_id ? link("conversations", done.conversation_id) : null };
 }
+
+/** Esc stops the reply, except while an input method composes (there Esc cancels the composition). @param {{ key: string, isComposing: boolean, keyCode: number }} e */
+export const stopKey = (e) => e.key === "Escape" && !e.isComposing && e.keyCode !== 229;
 
 /** The line above the thread when the chat would run without Open WebUI's memories (§10a); null when fine or not known yet. @param {AppState | null} s */
 export function appWarning(s) {

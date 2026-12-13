@@ -921,6 +921,8 @@ async function handle(
   res.on("close", () => {
     if (!res.writableFinished) ac.abort();
   });
+  // a client that left during routing or the memory step closed before the listener existed: no paid call for nobody
+  if ((res.destroyed || res.socket?.destroyed) && !res.writableFinished) ac.abort();
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(hdrs))
     if (typeof v === "string" && k !== "x-api-key" && k !== "authorization")

@@ -8,7 +8,7 @@
 2. Probes the three helpers first; when all answer it logs `helpers up` and skips Docker entirely (a second click only opens the window). Otherwise `docker info`; down: starts Docker Desktop, waits up to 90 s.
 3. `docker compose -f deploy\chat-uis\docker-compose.yml up -d --no-build --no-recreate searxng extract tts` (once).
 4. Waits up to 30 s each: SearXNG `:8888`, extract `:8889`, tts TCP `:5050`. A failure is logged and never blocks.
-5. `node --env-file=.env src\cli.ts dashboard` into a variable (checked against `^http://(127.0.0.1|localhost):\d+/_commons/?t=`, never written out), then `msedge --app=<url>`; no Edge: the default browser.
+5. `node --env-file=.env src\cli.ts dashboard` into a variable (checked against `^http://(127.0.0.1|localhost):\d+/_commons/?t=`, never written out), then `Start-Process msedge --app=<url>` (Start-Process finds Edge through Windows' App Paths; `Get-Command` looks on PATH only, where Edge usually is not: Stage 1 review); when that throws, the default browser.
 
 `install-shortcuts.ps1` creates `Commons.lnk` on the Desktop and in the Start menu (target `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "<repo>\scripts\launch.ps1"`, working directory the repo); `-Remove` deletes both.
 

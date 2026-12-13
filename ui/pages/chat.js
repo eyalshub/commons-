@@ -11,7 +11,7 @@ import { link, route } from "../lib/url.js";
 import { readEvents } from "../lib/chat/sse.js";
 import { emptyReply, failReply, reduceReply, stopReply } from "../lib/chat/reducer.js";
 import { Copy, renderMarkdown } from "../lib/chat/markdown.js";
-import { appWarning, footerModel, newChatId, replyText, servedModel, toMessages } from "../lib/chat/view.js";
+import { appWarning, footerModel, newChatId, replyText, servedModel, stopKey, toMessages } from "../lib/chat/view.js";
 
 /** @typedef {import("../lib/chat/view.js").Msg} Msg */
 /** @typedef {import("../lib/chat/reducer.js").Reply} Reply */
@@ -65,9 +65,11 @@ async function send(text) {
     if (ctrl.signal.aborted) reply.reply = stopReply(reply.reply);
     else if (reply.reply.status === "streaming") reply.reply = failReply(reply.reply, t("chat.cut"));
   } catch (e) {
-    reply.reply = ctrl.signal.aborted ? stopReply(reply.reply) : failReply(reply.reply, /** @type {Error} */ (e).message);
+    const status = /** @type {{ status?: number }} */ (e).status;
+    reply.reply = ctrl.signal.aborted ? stopReply(reply.reply) : failReply(reply.reply, /** @type {Error} */ (e).message, status ? String(status) : undefined);
   }
   if (thread.ctrl === ctrl) thread.ctrl = null;
+  if (!thread.msgs.includes(reply)) return notify(); // New chat cleared it: say nothing about the old reply in the new one
   const r = reply.reply;
   const err = r.parts.find((p) => p.type === "error");
   notify(r.status === "stopped" ? t("chat.stoppedLive") : err?.type === "error" ? t("chat.failed", { message: err.message }) : t("chat.finished"));
@@ -79,11 +81,10 @@ function footer(r) {
   const model = servedModel(r);
   const text = replyText(r);
   if (!f.items.length && !f.recordHref && !text) return null;
-  const reason = r.route?.reason ? String(r.route.reason) : undefined;
   return html`<p class="msg-foot">
-    ${f.items.map((x, i) => html`${i ? " · " : ""}<span dir=${i === 0 && x === model ? "ltr" : "auto"} title=${r.route && i === (model ? 1 : 0) ? reason : undefined}>${x}</span>`)}
+    ${f.items.map((x, i) => html`${i ? " · " : ""}<span dir=${i === 0 && x === model ? "ltr" : "auto"}>${x}</span>`)}
     ${f.recordHref ? html`${f.items.length ? " · " : ""}<a href=${f.recordHref}>${t("chat.openRecord")}</a>` : null}
-    ${text ? html`<${Copy} text=${text} />` : null}
+    ${text ? html`<${Copy} text=${text} label=${t("chat.copyReply")} />` : null}
   </p>`;
 }
 
@@ -127,7 +128,9 @@ export class Chat extends Component {
     this.onChange = (/** @type {string | undefined} */ end) => {
       if (end !== undefined) {
         this.setState({ v: this.state.v + 1, live: end });
-        this.input?.focus();
+        // back to the composer only from nowhere or the composer: never out of the palette or a link the reader is on
+        const a = document.activeElement;
+        if (!a || a === document.body || a.closest?.(".composer")) this.input?.focus();
         return;
       }
       if (this.frame) return; // at most one render per frame, however many tokens arrive
@@ -169,7 +172,7 @@ export class Chat extends Component {
     };
     this.stop = () => thread.ctrl?.abort();
     this.onRootKey = (/** @type {KeyboardEvent} */ e) => {
-      if (e.key === "Escape" && thread.ctrl) {
+      if (stopKey(e) && thread.ctrl) {
         e.preventDefault();
         this.stop();
       }

@@ -1051,6 +1051,10 @@ describe("chat stream", () => {
     expect(stopReply(s)).toMatchObject({ status: "stopped", parts: s.parts });
     expect(stopReply(e)).toBe(e);
     expect(failReply(emptyReply(), "net")).toMatchObject({ status: "error", parts: [{ type: "error", code: "client", message: "net" }] });
+    expect(failReply(emptyReply(), "cap", "403").parts.at(-1)).toMatchObject({ code: "403", message: "cap" });
+    const good = { ...emptyReply(), status: "done" as const, parts: [{ type: "text" as const, text: "ok" }] };
+    expect(failReply(good, "reset")).toBe(good); // a read that breaks after commons.done keeps the recorded reply
+    expect(failReply(e, "again")).toBe(e);
     const frozen = deepFreeze(emptyReply());
     expect(() => reduceReply(frozen, { data: JSON.stringify(delta({ content: "x" })) })).not.toThrow();
     const f2 = deepFreeze(seq.slice(0, 3).reduce(reduceReply, emptyReply()));
@@ -1068,7 +1072,7 @@ describe("chat stream", () => {
   });
 });
 
-import { appWarning, footerModel, newChatId, toMessages } from "../ui/lib/chat/view.js";
+import { appWarning, footerModel, newChatId, stopKey, toMessages } from "../ui/lib/chat/view.js";
 import { APP_SNIPPET, appProfileFacts } from "../ui/pages/settings.js";
 
 describe("chat view", () => {
@@ -1096,9 +1100,9 @@ describe("chat view", () => {
   });
 
   test("footerModel: a full reply, a reply with no done, tier and fallback", () => {
-    expect(footerModel(reply({ route, memory, done }) as any)).toEqual({ items: ["gpt-x", "chat rung 1 · model", "$0.003", "2 memories", "1.8 s"], recordHref: "#/conversations/cv_1" });
+    expect(footerModel(reply({ route, memory, done }) as any)).toEqual({ items: ["gpt-x", "chat rung 1 · model", "short", "$0.003", "2 memories", "1.8 s"], recordHref: "#/conversations/cv_1" });
     const open = footerModel(reply({ status: "stopped", route, memory }) as any);
-    expect(open).toEqual({ items: ["gpt-x", "chat rung 1 · model", "2 memories"], recordHref: null });
+    expect(open).toEqual({ items: ["gpt-x", "chat rung 1 · model", "short", "2 memories"], recordHref: null });
     expect(open.items.some((x) => x.includes("$"))).toBe(false);
     const fb = footerModel(reply({ route: { model: "a", tier: "strong", family: null, rung: null, decided_by: "rule" }, memory: { status: "ok", items: [{ id: "m", title: "t" }] }, done: { ...done, served_model: "b", cost_usd: null, duration_ms: 250, fallback: { from: "a", to: "b", reason: "429" } } }) as any);
     expect(fb.items).toEqual(["b", "strong · rule", "cost unknown", "1 memory", "0.3 s", "fell back from a"]);
@@ -1113,6 +1117,13 @@ describe("chat view", () => {
     expect(appWarning(null)).toBeNull();
     expect(EN["chat.app_missing"]).toBeDefined();
     expect(EN["chat.app_not_shared"]).toBeDefined();
+  });
+
+  test("stopKey: Esc stops a reply, but not while an input method is composing", () => {
+    expect(stopKey({ key: "Escape", isComposing: false, keyCode: 27 })).toBe(true);
+    expect(stopKey({ key: "Escape", isComposing: true, keyCode: 27 })).toBe(false);
+    expect(stopKey({ key: "Escape", isComposing: false, keyCode: 229 })).toBe(false);
+    expect(stopKey({ key: "Enter", isComposing: false, keyCode: 13 })).toBe(false);
   });
 
   test("newChatId fits the engine's ChatBody chat_id", () => {

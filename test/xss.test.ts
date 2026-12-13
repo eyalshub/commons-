@@ -399,6 +399,18 @@ describe("XSS through the chat", () => {
     expect(nodes.find((n) => n.type === "a" && n.props.href === "#/conversations/cv_1")).toBeDefined();
   });
 
+  test("a reply with a code block: its two Copy buttons have different names; the reason is visible text, not a title", () => {
+    const route = { model: "m", requested: "commons-auto", source: "router", tier: "cheap", family: "chat", rung: 1, decided_by: "model", reason: "short ask", decision_id: "d", switched_from: null };
+    const done = { request_id: "r", conversation_id: "cv_1", served_model: "m", usage: {}, cost_usd: 0.01, duration_ms: 10, fallback: null, error: null };
+    const msgs: any[] = [{ id: "a1", role: "assistant", reply: { status: "done", parts: [{ type: "text", text: "see\n\n```js\nx()\n```\n" }], route, memory: null, done } }];
+    const nodes = walk(threadView(msgs));
+    const names = nodes.filter((n) => n.type === "button" && String(n.props.class ?? "").includes("md-copy")).map((n) => textOf(n));
+    expect(names).toHaveLength(2);
+    expect(new Set(names).size).toBe(2);
+    expect(texts(threadView(msgs)).some((x) => x.text === "short ask")).toBe(true);
+    expect(nodes.some((n) => n.props.title === "short ask")).toBe(false);
+  });
+
   test("the page renders in node (no DOM in the constructor) with a labelled composer", () => {
     const nodes = walk(html`<${Chat} id=${null} state=${{}} tz="UTC" />`);
     const box = nodes.find((n) => n.type === "textarea")!;

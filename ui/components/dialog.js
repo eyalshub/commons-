@@ -22,7 +22,8 @@ export class Dialog extends Component {
         const first = f[0];
         const last = f[f.length - 1];
         if (!first || !last) return e.preventDefault();
-        if (e.shiftKey && document.activeElement === first) (e.preventDefault(), last.focus());
+        // the box itself (focused by a click on it) counts as the start: Shift+Tab from it stays inside
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === this.box.current)) (e.preventDefault(), last.focus());
         else if (!e.shiftKey && document.activeElement === last) (e.preventDefault(), first.focus());
       }
     };

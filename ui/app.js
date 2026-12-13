@@ -103,7 +103,11 @@ class App extends Component {
       }
     };
     this.toggleCollapsed = () => this.setState({ collapsed: !this.state.collapsed });
-    this.toggleOpen = () => this.setState({ open: !this.state.open });
+    // the drawer takes focus when it opens; the page behind it is inert until it closes
+    this.toggleOpen = () =>
+      this.setState({ open: !this.state.open }, () => {
+        if (this.state.open) /** @type {HTMLElement | null} */ (document.querySelector("#nav .new-chat"))?.focus();
+      });
     this.cycleTheme = () => {
       const theme = nextTheme(this.state.theme);
       applyTheme(theme);
@@ -151,7 +155,7 @@ class App extends Component {
         </div>
       </nav>
       <${Palette} open=${this.state.palette} onClose=${this.closePalette} models=${this.state.models} onModel=${this.onModel} />
-      <main id="main" tabindex="-1">${alertBanner(this.state.alerts)}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>${t("app.notFound")}</h1><p class="empty">${t("app.notFoundBody", { page: r.page })}</p>`}</main>`;
+      <main id="main" tabindex="-1" inert=${open || undefined}>${alertBanner(this.state.alerts)}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>${t("app.notFound")}</h1><p class="empty">${t("app.notFoundBody", { page: r.page })}</p>`}</main>`;
   }
 }
 

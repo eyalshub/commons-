@@ -42,5 +42,6 @@ export function reduceReply(r, ev) {
 /** @param {Reply} r @returns {Reply} */
 export const stopReply = (r) => (r.status === "done" || r.status === "error" ? r : { ...r, status: "stopped" });
 
-/** @param {Reply} r @param {string} message @returns {Reply} */
-export const failReply = (r, message) => ({ ...r, status: "error", parts: [...r.parts, { type: "error", code: "client", message }] });
+/** A read that broke before `commons.done`; a reply already done or failed is kept as it is. @param {Reply} r @param {string} message @param {string} [code] the HTTP status when there was one @returns {Reply} */
+export const failReply = (r, message, code = "client") =>
+  r.status === "done" || r.status === "error" ? r : { ...r, status: "error", parts: [...r.parts, { type: "error", code, message }] };

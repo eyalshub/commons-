@@ -56,10 +56,11 @@ if ($url -notmatch '^http://(127\.0\.0\.1|localhost):\d+/_commons/\?t=') {
   [System.Windows.MessageBox]::Show("Commons is running but gave no dashboard link. See .commons\launch.log.", "Commons") | Out-Null
   exit 1
 }
-if (Get-Command msedge -ErrorAction SilentlyContinue) {
-  Start-Process msedge -ArgumentList "--app=$url"
+# Start-Process finds msedge through Windows' App Paths; Get-Command looks on PATH only, where Edge usually is not
+try {
+  Start-Process msedge -ArgumentList "--app=$url" -ErrorAction Stop
   Log "app: opened in Edge"
-} else {
+} catch {
   try { Start-Process $url -ErrorAction Stop } catch { Log "app: the default browser did not open" }
   Log "app: msedge not found, tried the default browser"
 }
