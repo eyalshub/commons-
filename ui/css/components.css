@@ -1,0 +1,44 @@
+/* Component classes, built on tokens.css only. Logical properties only. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); font: inherit; color: var(--c-fg); background: var(--c-panel); border: 1px solid var(--c-line); border-radius: var(--r-1); padding: var(--sp-1) var(--sp-3); cursor: pointer; text-decoration: none; transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease); }
+.btn:hover { border-color: var(--c-muted); }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.btn-primary { background: var(--c-accent); color: var(--c-on-accent); border-color: var(--c-accent); }
+.btn-primary:hover { background: var(--c-accent-hover); border-color: var(--c-accent-hover); }
+.btn-ghost { background: transparent; border-color: transparent; }
+.btn-ghost:hover { background: var(--c-panel); border-color: transparent; }
+.btn-icon { padding: var(--sp-1); inline-size: 2rem; block-size: 2rem; }
+
+.input, .textarea, .select { font: inherit; color: var(--c-fg); background: var(--c-bg); border: 1px solid var(--c-line); border-radius: var(--r-1); padding: var(--sp-1) var(--sp-2); inline-size: 100%; }
+.input:hover, .textarea:hover, .select:hover { border-color: var(--c-muted); }
+.textarea { min-block-size: 4rem; resize: vertical; }
+
+.menu { background: var(--c-raised); border: 1px solid var(--c-line); border-radius: var(--r-2); box-shadow: var(--shadow-2); padding: var(--sp-1); min-inline-size: 10rem; }
+.menu > * { display: block; inline-size: 100%; text-align: start; padding: var(--sp-1) var(--sp-3); border: 0; border-radius: var(--r-1); background: transparent; color: var(--c-fg); font: inherit; text-decoration: none; cursor: pointer; }
+.menu > *:hover, .menu > [aria-selected="true"] { background: var(--c-panel); }
+
+.dialog { background: var(--c-raised); color: var(--c-fg); border: 1px solid var(--c-line); border-radius: var(--r-3); box-shadow: var(--shadow-2); padding: var(--sp-5); max-inline-size: min(34rem, 92vw); }
+.dialog::backdrop { background: var(--c-scrim); }
+
+.tooltip { background: var(--c-inv-bg); color: var(--c-inv-fg); border-radius: var(--r-1); padding: var(--sp-1) var(--sp-2); font-size: var(--fs-1); box-shadow: var(--shadow-1); max-inline-size: 20rem; }
+
+.toast { display: flex; gap: var(--sp-3); align-items: center; background: var(--c-raised); color: var(--c-fg); border: 1px solid var(--c-line); border-inline-start: 4px solid var(--c-link); border-radius: var(--r-2); box-shadow: var(--shadow-2); padding: var(--sp-2) var(--sp-4); }
+.toast.error { border-inline-start-color: var(--c-err-fg); }
+.toast.ok { border-inline-start-color: var(--c-ok-fg); }
+
+.tabs { display: flex; gap: var(--sp-1); border-block-end: 1px solid var(--c-line); }
+.tabs > * { padding: var(--sp-2) var(--sp-3); color: var(--c-muted); text-decoration: none; border: 0; background: transparent; font: inherit; cursor: pointer; border-block-end: 2px solid transparent; margin-block-end: -1px; }
+.tabs > *:hover { color: var(--c-fg); }
+.tabs > [aria-selected="true"], .tabs > [aria-current="page"] { color: var(--c-fg); font-weight: 600; border-block-end-color: var(--c-accent); }
+
+.card { background: var(--c-bg); border: 1px solid var(--c-line); border-radius: var(--r-2); padding: var(--sp-3) var(--sp-4); box-shadow: var(--shadow-1); }
+
+.badge { display: inline-block; padding: 0 var(--sp-2); border-radius: var(--r-pill); font-size: var(--fs-1); background: var(--c-panel); color: var(--c-fg); border: 1px solid var(--c-line); }
+.badge.warn { background: var(--c-warn-bg); color: var(--c-warn-fg); border-color: var(--c-warn-fg); }
+.badge.error { background: var(--c-err-bg); color: var(--c-err-fg); border-color: var(--c-err-fg); }
+.badge.ok { background: var(--c-ok-bg); color: var(--c-ok-fg); border-color: var(--c-ok-fg); }
+
+.skeleton { background: linear-gradient(90deg, var(--c-panel), var(--c-line), var(--c-panel)); background-size: 200% 100%; border-radius: var(--r-1); min-block-size: 1em; animation: skeleton calc(var(--dur-2) * 7) linear infinite; }
+@keyframes skeleton { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+
+.empty { color: var(--c-muted); padding: var(--sp-5) var(--sp-4); }

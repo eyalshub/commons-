@@ -1,0 +1,46 @@
+/* Design tokens. Colours as --c-*: every text pair is WCAG AA (4.5:1 or more), chart marks 3:1.
+   The theme: the OS by default, or data-theme="light"|"dark" on <html> (ui/lib/theme.js). */
+:root {
+  color-scheme: light dark;
+  --c-bg: #ffffff; --c-panel: #f4f6f8; --c-raised: #ffffff; --c-fg: #1b1d21; --c-muted: #50565e; --c-line: #c9ced4;
+  --c-link: #0b57b8; --c-focus: #0b57b8; --c-accent: #0b57b8; --c-accent-hover: #094591; --c-on-accent: #ffffff;
+  --c-inv-bg: #1b1d21; --c-inv-fg: #f4f6f8; --c-scrim: rgb(20 23 27 / 0.5);
+  --c-warn-bg: #fff3dc; --c-warn-fg: #6b3d00; --c-err-bg: #fde8e8; --c-err-fg: #8c1d18; --c-ok-bg: #e3f4e8; --c-ok-fg: #1f6b33;
+  --c-s0: #2563a8; --c-s1: #c25a12; --c-s2: #3b7d23; --c-s3: #7a4fb0; --c-s4: #a3324f; --c-s5: #50565e;
+
+  /* spacing, a 4-px scale */
+  --sp-1: 0.25rem; --sp-2: 0.5rem; --sp-3: 0.75rem; --sp-4: 1rem; --sp-5: 1.5rem; --sp-6: 2rem; --sp-7: 3rem;
+  --r-1: 4px; --r-2: 6px; --r-3: 10px; --r-pill: 999px;
+
+  /* type */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Hebrew", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --fs-1: 0.78rem; --fs-2: 0.85rem; --fs-3: 0.95rem; --fs-4: 1rem; --fs-5: 1.15rem; --fs-6: 1.5rem;
+  --lh: 1.45;
+
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.12); --shadow-2: 0 6px 24px rgb(0 0 0 / 0.18);
+  --dur-1: 120ms; --dur-2: 200ms; --ease: ease-out;
+  --focus-ring: 3px solid var(--c-focus);
+  font: 15px/1.45 var(--font);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --c-bg: #14171b; --c-panel: #1d2126; --c-raised: #242a30; --c-fg: #e6e8eb; --c-muted: #a9b0b8; --c-line: #3a4048;
+  --c-link: #8cb8ff; --c-focus: #8cb8ff; --c-accent: #8cb8ff; --c-accent-hover: #b0cfff; --c-on-accent: #14171b;
+  --c-inv-bg: #e6e8eb; --c-inv-fg: #14171b; --c-scrim: rgb(0 0 0 / 0.6);
+  --c-warn-bg: #3a2a0c; --c-warn-fg: #ffd38a; --c-err-bg: #3d1614; --c-err-fg: #ffb4ab; --c-ok-bg: #12301b; --c-ok-fg: #8fd99f;
+  --c-s0: #6aa5ec; --c-s1: #f0954f; --c-s2: #7fc25d; --c-s3: #b48ce8; --c-s4: #f07a98; --c-s5: #a9b0b8;
+}
+:root[data-theme="light"] { color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --c-bg: #14171b; --c-panel: #1d2126; --c-raised: #242a30; --c-fg: #e6e8eb; --c-muted: #a9b0b8; --c-line: #3a4048;
+    --c-link: #8cb8ff; --c-focus: #8cb8ff; --c-accent: #8cb8ff; --c-accent-hover: #b0cfff; --c-on-accent: #14171b;
+    --c-inv-bg: #e6e8eb; --c-inv-fg: #14171b; --c-scrim: rgb(0 0 0 / 0.6);
+    --c-warn-bg: #3a2a0c; --c-warn-fg: #ffd38a; --c-err-bg: #3d1614; --c-err-fg: #ffb4ab; --c-ok-bg: #12301b; --c-ok-fg: #8fd99f;
+    --c-s0: #6aa5ec; --c-s1: #f0954f; --c-s2: #7fc25d; --c-s3: #b48ce8; --c-s4: #f07a98; --c-s5: #a9b0b8;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-1: 0ms; --dur-2: 0ms; }
+}

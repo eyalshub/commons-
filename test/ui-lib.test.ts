@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { dayBuckets, dayRange, localDay, localMidnight, metricText, money, when } from "../ui/lib/format.js";
 import { readState, route, writeState } from "../ui/lib/url.js";
+import { nextTheme, THEMES } from "../ui/lib/theme.js";
 import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
 
@@ -779,5 +780,36 @@ describe("M10.6 pages", () => {
     const empty = { unassigned: [], open_annotations: [], new_error_codes: [], ui_memory: [], parked: [], conversation_splits: [], baseline_sample: [], week: "2026-W47" };
     const sec = inboxSections({ ...empty, threshold_breaches: [{ name: "oversized_tool_results", value: 2, warn: true }, { name: "searches_per_turn_p95", value: 6, warn: true }] }, "UTC").find((x) => x.key === "threshold_breaches")!;
     expect(sec.table.rows.map(cells)).toEqual([["oversized tool results", "2"], ["searches per turn p95", "6"]]);
+  });
+});
+
+describe("design system", () => {
+  const uiDir = join(import.meta.dirname, "..", "ui");
+  const cssFiles = [join(uiDir, "style.css"), ...readdirSync(join(uiDir, "css")).filter((f) => f.endsWith(".css")).map((f) => join(uiDir, "css", f))];
+
+  test("every ui css file uses logical properties", () => {
+    const bad = /\b(margin|padding|border)-(left|right)\b|(^|[\s;{])(left|right)\s*:|text-align:\s*(left|right)|float:\s*(left|right)/m;
+    for (const f of cssFiles) expect(readFileSync(f, "utf8"), f).not.toMatch(bad);
+  });
+
+  test("theme cycles system → light → dark → system; unknown → system", () => {
+    expect(THEMES).toEqual(["system", "light", "dark"]);
+    expect(nextTheme("system")).toBe("light");
+    expect(nextTheme("light")).toBe("dark");
+    expect(nextTheme("dark")).toBe("system");
+    expect(nextTheme("purple")).toBe("system");
+  });
+
+  test("tokens define every colour in both schemes", () => {
+    const css = readFileSync(join(uiDir, "css", "tokens.css"), "utf8");
+    const names = (block: string) => new Set(block.match(/--c-[\w-]+(?=\s*:)/g));
+    const light = css.match(/:root\s*\{([^}]*)\}/)![1]!;
+    const dark = css.match(/:root\[data-theme="dark"\]\s*\{([^}]*)\}/)![1]!;
+    const media = css.match(/prefers-color-scheme:\s*dark\)\s*\{\s*:root:not\(\[data-theme="light"\]\)\s*\{([^}]*)\}/)![1]!;
+    expect(names(light).size).toBeGreaterThan(10);
+    for (const n of names(light)) {
+      expect(names(dark).has(n), `dark ${n}`).toBe(true);
+      expect(names(media).has(n), `media ${n}`).toBe(true);
+    }
   });
 });
