@@ -9,6 +9,7 @@ import type { Config } from "./config.ts";
 import type { EventSink } from "./events.ts";
 import { trimTranscript } from "./judge.ts";
 import { complete, type OwnCallDeps } from "./llm.ts";
+import { namedIn } from "./tool-name.ts";
 
 export type Reason = "cost_per_turn" | "searches" | "oversized" | "tool_error" | "abandoned" | "fallback" | "error" | "long_loop";
 export type Candidate = {
@@ -58,7 +59,7 @@ export function candidates(db: DatabaseSync, range: { from: string; to: string; 
   for (const t of db.prepare("select r.conversation_id as cid, tc.name, tc.result_chars, tc.result_error from tool_calls tc join requests r on r.id = tc.request_id where r.at >= ? and r.at < ?").all(...between) as Record<string, any>[]) {
     const a = mine(t.cid);
     if (!a) continue;
-    if (measure.search_tools.includes(t.name)) a.searches++;
+    if (namedIn(measure.search_tools, t.name)) a.searches++;
     if (t.result_chars !== null && t.result_chars > measure.tool_result_warn_chars) a.oversized++;
     if (t.result_error === 1) a.tool_error++;
   }

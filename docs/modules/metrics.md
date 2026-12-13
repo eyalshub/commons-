@@ -62,7 +62,7 @@ Definitions as built (rows in `[from 00:00, to + 1 00:00)` of `tz`; "client row"
 | `tool_result_chars_p95`, `tool_error_rate` | over calls with a result and the column set: p95 `result_chars`; `result_error = 1` / calls with a flag; groups per name. Exact for Anthropic (`is_error`), by text for OpenAI (`textError`, record-and-turns.md), so the page shows it with "≈" |
 | `oversized_tool_results` | calls with `result_chars` over `measure.tool_result_warn_chars` |
 | `tool_unused_share` | names offered in range never called in range / names offered; offered = every `tools_names` written in range plus, per conversation, the names in effect at its first row in range (written earlier, unchanged since) |
-| `searches_per_turn_p95` | per turn started in range, calls by its agent rows to a name in `measure.search_tools`; a turn without one counts 0 |
+| `searches_per_turn_p95` | per turn started in range, calls by its agent rows to a name in `measure.search_tools` (bare or `mcp__<server>__<name>`, `namedIn`); a turn without one counts 0 |
 
 The tool and shape metrics read the columns of schema 4 (`record-and-turns.md`) and are n/a `recorded before M10.6` (with what is missing) when no row in range has them; the cost and turn metrics need no new column.
 | `redactions_per_day` | Σ `request_meta.redactions` of the range's request rows ÷ days; `groups` = the sum per local day (every day of the range, 0 when none). A row with NULL (pre-M6) stays out; n/a when no row has a count. The count is once per stored body holding the value (evidence.md §5): one secret in request and delta under `full` counts twice |

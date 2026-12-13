@@ -10,6 +10,7 @@ import { latestDecision } from "../router.ts";
 import { JSON_ONLY_NUDGE, reflectionPrompt } from "./prompts.ts";
 import { idempotencyKey, saveMemory, type SaveDecision, type SaveDeps } from "./save.ts";
 import { UNASSIGNED, type MemoryInput, type MemoryKind } from "./store.ts";
+import { namedIn } from "../tool-name.ts";
 
 export type Transcript = { text: string; fromTurn: number; toTurn: number; turns: number; withheld: { count: number; names: string[] } };
 
@@ -55,7 +56,7 @@ export function buildTranscript(db: DatabaseSync, conversationId: string, afterT
       const text = r.response_json === null ? "" : replyText(r.response_json);
       if (text) lines.push(`ASSISTANT: ${text.slice(0, CUT)}`);
       for (const c of tools.all(r.id) as { name: string; result_text: string | null }[]) {
-        if (!withheldTools.includes(c.name)) lines.push(`TOOL ${c.name}: ${c.result_text ?? ""}`);
+        if (!namedIn(withheldTools, c.name)) lines.push(`TOOL ${c.name}: ${c.result_text ?? ""}`);
         else {
           lines.push(`TOOL ${c.name}: ${WITHHELD_LINE}`);
           withheld.count++;

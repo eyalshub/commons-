@@ -5,6 +5,7 @@ import { UNASSIGNED } from "../memory/store.ts";
 import { addDays } from "./spend.ts";
 import { countersOf, sensorCounts, type SensorCounts } from "./sensors.ts";
 import { todayIn } from "../time.ts";
+import { namedIn } from "../tool-name.ts";
 import { byHour, costLookup, isCacheBreak, percentile, PROFILE_SQL, promptSize, REQUESTS_PER_HOUR, ROW_JOINS, TURN_START_JOIN, turnStarts, windowOf, windowRows, type CostedRow, type Window } from "./queries.ts";
 
 export type Range = { from: string; to: string; tz: string }; // local dates (YYYY-MM-DD, inclusive) in tz
@@ -685,7 +686,7 @@ const DEFS: Record<string, Def> = {
     reduce: (rows, { measure }) => {
       const turns = new Map<string, number>();
       for (const r of rows) if (r.src === "turn") turns.set(r.unit, 0);
-      for (const r of rows) if (r.src === "call" && turns.has(r.unit) && measure.search_tools.includes(r.name)) turns.set(r.unit, turns.get(r.unit)! + 1);
+      for (const r of rows) if (r.src === "call" && turns.has(r.unit) && namedIn(measure.search_tools, r.name)) turns.set(r.unit, turns.get(r.unit)! + 1);
       if (!turns.size) return na("no turns started in range");
       const value = percentile([...turns.values()], 0.95);
       return { value, check: value };
