@@ -77,7 +77,7 @@ export const EN = {
   "chat.memories": "{n} memories",
   "chat.seconds": "{s} s",
   "chat.fallback": "fell back from {from}",
-  "chat.app_missing": "No app profile in commons.yaml: this chat runs without your Open WebUI memories.",
+  "chat.app_missing": "No app profile in commons.yaml: the chat uses built-in defaults (Open WebUI's project, no limits of its own).",
   "chat.app_not_shared": "The app profile's project differs from Open WebUI's: this chat does not see its memories.",
   "chat.app_fix": "Settings → App profile",
   "settings.app.title": "App profile",
