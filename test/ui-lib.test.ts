@@ -852,3 +852,33 @@ describe("sidebar", () => {
     expect(items.find((i) => i.key === "annotations")!.label).toBe("Annotations & eval");
   });
 });
+
+import { paletteItems } from "../ui/lib/palette.js";
+
+describe("palette", () => {
+  const pages = ["chat", "overview", "inbox", "conversations", "memories", "reflection", "cost", "routing", "models", "errors", "tools", "compare", "annotations", "settings"].map((key) => ({ key, label: t(PAGE_TITLES[key]!) }));
+  const sources = { pages, models: ["commons-auto", "gpt-x"] };
+
+  test("paletteItems: empty query lists New chat then the pages", () => {
+    const items = paletteItems("", sources);
+    expect(items[0]).toMatchObject({ label: "New chat", href: "#/chat?new=1" });
+    expect(items.slice(1).map((i) => i.href)).toEqual(pages.map((p) => `#/${p.key}`));
+  });
+
+  test("paletteItems: prefix matches come before substring matches", () => {
+    const labels = paletteItems("co", { pages, models: ["my-config"] }).map((i) => i.label);
+    expect(labels.slice(0, 3)).toEqual(["Conversations", "Cost", "Compare"]);
+    expect(labels).toContain("my-config");
+    expect(labels.indexOf("my-config")).toBeGreaterThan(2);
+    expect(paletteItems("set", sources)[0]!.label).toBe("Settings");
+  });
+
+  test("model items carry action model:<name>", () => {
+    expect(paletteItems("gpt", sources)).toEqual([expect.objectContaining({ label: "gpt-x", action: "model:gpt-x" })]);
+  });
+
+  test("at most 20 items", () => {
+    const models = Array.from({ length: 50 }, (_, i) => `m${i}`);
+    expect(paletteItems("m", { pages, models }).length).toBe(20);
+  });
+});

@@ -325,3 +325,14 @@ describe("XSS through the Routing page (routing ladder §6.6)", () => {
     }, "UTC"));
   });
 });
+
+import { Palette } from "../ui/components/palette.js";
+
+describe("XSS through the command palette", () => {
+  test("a model named <img onerror> renders as a text child", () => {
+    const name = "<img src=x onerror=alert(1)>";
+    const tree = Palette({ open: true, query: "img", onClose: () => {}, models: [name], onModel: () => {} });
+    expect(walk(tree).some((n) => n.type === "img")).toBe(false);
+    expect(texts(tree).some((x) => x.parent === "span" && x.text === name)).toBe(true);
+  });
+});

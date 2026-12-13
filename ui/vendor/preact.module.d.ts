@@ -21,3 +21,4 @@ export function h(type: any, props: Record<string, any> | null, ...children: any
 export const createElement: typeof h;
 export function render(vnode: ComponentChild, parent: Element | DocumentFragment): void;
 export const Fragment: (props: { children?: ComponentChildren }) => ComponentChildren;
+export function createRef<T = any>(): { current: T | null };

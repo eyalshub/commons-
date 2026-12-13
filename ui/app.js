@@ -1,5 +1,5 @@
 // @ts-check
-// The app shell: left navigation (Chat, then the Commons sections; a drawer on narrow screens), theme button, hash routes, keyboard (`/`, j/k), the browser's time zone, the memory pipeline alert banner. Pages live in ui/pages/.
+// The app shell: left navigation (Chat, then the Commons sections; a drawer on narrow screens), theme button, hash routes, keyboard (`/`, j/k, Ctrl/Cmd+K command palette), the browser's time zone, the memory pipeline alert banner. Pages live in ui/pages/.
 import { Component, render } from "./vendor/preact.module.js";
 import { html } from "./lib/view.js";
 import { link, route } from "./lib/url.js";
@@ -7,6 +7,7 @@ import { browserTz } from "./lib/format.js";
 import { get } from "./lib/api.js";
 import { t } from "./lib/i18n.js";
 import { sidebarModel } from "./lib/nav.js";
+import { Palette } from "./components/palette.js";
 import { applyTheme, nextTheme, savedTheme } from "./lib/theme.js";
 import { Chat } from "./pages/chat.js";
 import { Overview } from "./pages/overview.js";
@@ -63,11 +64,11 @@ export function alertBanner(alerts) {
   </div>`;
 }
 
-/** @extends {Component<{}, { hash: string, alerts: SensorAlert[], collapsed: boolean, open: boolean, theme: string }>} */
+/** @extends {Component<{}, { hash: string, alerts: SensorAlert[], collapsed: boolean, open: boolean, theme: string, palette: boolean, models: string[] }>} */
 class App extends Component {
   constructor() {
     super();
-    this.state = { hash: location.hash, alerts: [], collapsed: false, open: false, theme: savedTheme() };
+    this.state = { hash: location.hash, alerts: [], collapsed: false, open: false, theme: savedTheme(), palette: false, models: [] };
     // fetched on load and on every route change; a failed fetch keeps the last answer (the page shows its own error)
     this.loadAlerts = () => {
       get("sensors").then((b) => this.setState({ alerts: b.alerts ?? [] }), () => {});
@@ -84,6 +85,23 @@ class App extends Component {
         document.getElementById("nav-toggle")?.focus();
       }
     };
+    this.modelsLoaded = false;
+    this.openPalette = () => {
+      this.setState({ palette: true });
+      if (this.modelsLoaded) return;
+      this.modelsLoaded = true; // lazily, once; on failure the palette lists New chat and the pages only
+      get("models").then((b) => this.setState({ models: [...new Set(["commons-auto", ...(b.catalog ?? []).map((/** @type {{ name: string }} */ m) => m.name)])] }), () => {});
+    };
+    this.closePalette = () => this.setState({ palette: false });
+    this.onModel = (/** @type {string} */ model) => {
+      location.hash = link("chat", null, { model });
+    };
+    this.onPaletteKey = (/** @type {KeyboardEvent} */ e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        this.openPalette();
+      }
+    };
     this.toggleCollapsed = () => this.setState({ collapsed: !this.state.collapsed });
     this.toggleOpen = () => this.setState({ open: !this.state.open });
     this.cycleTheme = () => {
@@ -97,11 +115,13 @@ class App extends Component {
     addEventListener("hashchange", this.onHash);
     addEventListener("keydown", onKey);
     addEventListener("keydown", this.onEsc);
+    addEventListener("keydown", this.onPaletteKey);
   }
   componentWillUnmount() {
     removeEventListener("hashchange", this.onHash);
     removeEventListener("keydown", onKey);
     removeEventListener("keydown", this.onEsc);
+    removeEventListener("keydown", this.onPaletteKey);
   }
   render() {
     const r = route(this.state.hash);
@@ -119,6 +139,7 @@ class App extends Component {
       <nav id="nav" class=${`nav${collapsed ? " collapsed" : ""}${open ? " open" : ""}`} aria-label=${t("nav.label")}>
         <div class="nav-head">
           <p class="brand">${t("app.brand")}</p>
+          <button type="button" class="btn btn-icon btn-ghost" aria-label=${t("nav.search")} title=${t("nav.searchTitle")} onClick=${this.openPalette}>⌕</button>
           <button type="button" class="btn btn-icon btn-ghost nav-collapse" aria-expanded=${String(!collapsed)} aria-controls="nav-body" aria-label=${collapsed ? t("nav.expand") : t("nav.collapse")} onClick=${this.toggleCollapsed}>${collapsed ? "»" : "«"}</button>
         </div>
         <div id="nav-body" class="nav-body">
@@ -129,6 +150,7 @@ class App extends Component {
           <button type="button" class="btn btn-ghost theme-btn" onClick=${this.cycleTheme}>${t("theme.button", { theme: THEME_NAMES[/** @type {keyof typeof THEME_NAMES} */ (theme)] ?? theme })}</button>
         </div>
       </nav>
+      <${Palette} open=${this.state.palette} onClose=${this.closePalette} models=${this.state.models} onModel=${this.onModel} />
       <main id="main" tabindex="-1">${alertBanner(this.state.alerts)}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>${t("app.notFound")}</h1><p class="empty">${t("app.notFoundBody", { page: r.page })}</p>`}</main>`;
   }
 }

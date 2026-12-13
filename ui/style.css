@@ -136,3 +136,10 @@ section.inbox h2 .count { color: var(--c-muted); font-weight: 400; }
 .alert-banner { background: var(--c-warn-bg); color: var(--c-warn-fg); border: 1px solid var(--c-warn-fg); border-radius: 4px; padding: 0.5rem 0.75rem; margin: 0 0 1rem; }
 .alert-banner ul { margin: 0.25rem 0 0; padding-inline-start: 1.25rem; }
 .alert-banner a { color: var(--c-warn-fg); font-weight: 600; }
+
+/* Dialog and command palette */
+.dialog-scrim { position: fixed; inset: 0; background: var(--c-scrim); z-index: 10; display: flex; justify-content: center; align-items: flex-start; padding-block-start: 12vh; }
+.dialog-scrim .dialog { inline-size: min(34rem, 92vw); }
+.palette-list { margin-block-start: var(--sp-2); max-block-size: 50vh; overflow-y: auto; padding: var(--sp-1); list-style: none; }
+.palette-list > li { cursor: pointer; display: flex; justify-content: space-between; gap: var(--sp-3); }
+.palette-hint { color: var(--c-muted); font-size: 0.85em; }
