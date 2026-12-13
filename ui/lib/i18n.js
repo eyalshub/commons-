@@ -53,6 +53,10 @@ export const EN = {
   "page.annotations": "Annotations & eval",
   "page.settings": "Settings",
   "chat.soon": "Chat arrives soon.",
+  "md.copy": "Copy",
+  "md.copied": "Copied",
+  "md.taskDone": "Done",
+  "md.taskOpen": "Not done",
 };
 
 /** The text for a key, `{name}` filled from vars. A missing key returns itself, so a gap shows. @param {string} key @param {Record<string, string | number>} [vars] */

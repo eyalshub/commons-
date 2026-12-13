@@ -882,3 +882,94 @@ describe("palette", () => {
     expect(paletteItems("m", { pages, models }).length).toBe(20);
   });
 });
+
+import { parseBlock, renderMarkdown, SAFE_SCHEMES, splitBlocks } from "../ui/lib/chat/markdown.js";
+
+describe("markdown", () => {
+  const txt = (text: string) => ({ type: "text", text });
+  const para = (text: string) => ({ type: "paragraph", inline: [txt(text)] });
+
+  test("ATX headings 1–6", () => {
+    for (let level = 1; level <= 6; level++) expect(parseBlock(`${"#".repeat(level)} Title`)).toEqual({ type: "heading", level, inline: [txt("Title")] });
+  });
+
+  test("paragraph with **b**, *i* and `c`", () => {
+    expect(parseBlock("a **b** *i* `c`")).toEqual({ type: "paragraph", inline: [txt("a "), { type: "strong", children: [txt("b")] }, txt(" "), { type: "em", children: [txt("i")] }, txt(" "), { type: "code", text: "c" }] });
+  });
+
+  test("- [x] done → a checked task item", () => {
+    expect(parseBlock("- [x] done")).toEqual({ type: "list", ordered: false, start: 1, items: [{ task: true, checked: true, blocks: [para("done")] }] });
+  });
+
+  test("1. a / 2. b → ordered list starting at 1", () => {
+    expect(parseBlock("1. a\n2. b")).toEqual({ type: "list", ordered: true, start: 1, items: [{ task: null, checked: false, blocks: [para("a")] }, { task: null, checked: false, blocks: [para("b")] }] });
+  });
+
+  test("a list nested two levels by indentation", () => {
+    expect(parseBlock("- a\n  - b\n    - c")).toEqual({ type: "list", ordered: false, start: 1, items: [{ task: null, checked: false, blocks: [para("a"),
+      { type: "list", ordered: false, start: 1, items: [{ task: null, checked: false, blocks: [para("b"),
+        { type: "list", ordered: false, start: 1, items: [{ task: null, checked: false, blocks: [para("c")] }] }] }] }] }] });
+  });
+
+  test("> q → quote", () => {
+    expect(parseBlock("> q")).toEqual({ type: "quote", blocks: [para("q")] });
+  });
+
+  test("table with :---: → align center", () => {
+    expect(parseBlock("| a |\n|:---:|\n| 1 |")).toEqual({ type: "table", align: ["center"], head: [[txt("a")]], rows: [[[txt("1")]]] });
+  });
+
+  test("--- → hr", () => {
+    expect(parseBlock("---")).toEqual({ type: "hr" });
+  });
+
+  test("```ts fence → code with lang ts", () => {
+    expect(parseBlock("```ts\nlet x = 1\n```")).toEqual({ type: "code", lang: "ts", text: "let x = 1", open: false });
+  });
+
+  test("streaming: an unclosed fence runs to the end, a closed one keeps its blank lines", () => {
+    const blocks = splitBlocks("a\n\n```js\nx");
+    expect(blocks).toEqual(["a", "```js\nx"]);
+    expect(parseBlock(blocks[1]!)).toEqual({ type: "code", lang: "js", text: "x", open: true });
+    expect(splitBlocks("```\na\n\nb\n```\n\nc")).toEqual(["```\na\n\nb\n```", "c"]);
+  });
+
+  test("streaming: a half link is text", () => {
+    expect(parseBlock("[a](htt")).toEqual(para("[a](htt"));
+  });
+
+  test("streaming: **x is text", () => {
+    expect(parseBlock("**x")).toEqual(para("**x"));
+  });
+
+  test("streaming: a half table (header only) is a paragraph", () => {
+    expect(parseBlock("| a | b |").type).toBe("paragraph");
+  });
+
+  test("raw HTML and images stay text", () => {
+    expect(parseBlock("<b>x</b>")).toEqual(para("<b>x</b>"));
+    expect(parseBlock("![alt](https://x.test/a.png)")).toEqual(para("![alt](https://x.test/a.png)"));
+  });
+
+  test("SAFE_SCHEMES", () => {
+    expect(SAFE_SCHEMES).toEqual(["http:", "https:", "mailto:"]);
+  });
+
+  test("renderMarkdown with a shared cache parses the unchanged first block once", () => {
+    let misses = 0;
+    class Counting extends Map<string, any> {
+      override get(k: string) {
+        const v = super.get(k);
+        if (v === undefined) misses++;
+        return v;
+      }
+    }
+    const cache = new Counting();
+    const first = renderMarkdown("# a\n\nb", cache);
+    expect(misses).toBe(2);
+    const second = renderMarkdown("# a\n\nb c", cache);
+    expect(misses).toBe(3);
+    expect(second[0]).toBe(first[0]);
+    expect([...cache.keys()]).toEqual(["# a", "b c"]);
+  });
+});

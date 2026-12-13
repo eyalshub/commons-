@@ -336,3 +336,42 @@ describe("XSS through the command palette", () => {
     expect(texts(tree).some((x) => x.parent === "span" && x.text === name)).toBe(true);
   });
 });
+
+import { renderMarkdown } from "../ui/lib/chat/markdown.js";
+
+describe("XSS through the markdown renderer", () => {
+  const anchors = (src: string) => walk(renderMarkdown(src)).filter((n) => n.type === "a");
+
+  test("<script> is one text child, no script element", () => {
+    const tree = renderMarkdown("<script>alert(1)</script>");
+    expect(walk(tree).some((n) => n.type === "script")).toBe(false);
+    expect(texts(tree)).toEqual([{ parent: "p", text: "<script>alert(1)</script>" }]);
+  });
+
+  test("javascript:, data: and vbscript: links render as plain text, no a", () => {
+    for (const src of ["[x](javascript:alert(1))", "[x](JAVASCRIPT:alert(1))", "[x]( javascript:alert(1))", "[x](java\tscript:alert(1))", "[x](data:text/html,<script>alert(1)</script>)", "[x](vbscript:msgbox(1))"]) {
+      expect(anchors(src), src).toEqual([]);
+      expect(textOf(renderMarkdown(src)), src).toBe("x");
+    }
+  });
+
+  test("<img onerror> in a table cell is text", () => {
+    const tree = renderMarkdown("| a |\n|---|\n| <img src=x onerror=alert(1)> |");
+    expect(walk(tree).some((n) => n.type === "img")).toBe(false);
+    expect(texts(tree)).toContainEqual({ parent: "td", text: "<img src=x onerror=alert(1)>" });
+  });
+
+  test("every a opens in a new tab with rel noopener noreferrer", () => {
+    const as = anchors("[a](https://x.test/p) and [m](mailto:a@b.test) and [h](http://x.test)");
+    expect(as.map((a) => a.props.href)).toEqual(["https://x.test/p", "mailto:a@b.test", "http://x.test/"]);
+    for (const a of as) expect(a.props).toMatchObject({ target: "_blank", rel: "noopener noreferrer" });
+  });
+
+  test("code blocks and inline code carry dir ltr; nothing uses dangerouslySetInnerHTML", () => {
+    const nodes = walk(renderMarkdown("`c` <b>\n\n```js\n<script>x</script>\n```\n\n- `d`\n\n> `e`"));
+    const code = nodes.filter((n) => n.type === "code" || n.type === "pre");
+    expect(code.length).toBe(5);
+    for (const n of code) expect(n.props.dir).toBe("ltr");
+    for (const n of nodes) expect(n.props.dangerouslySetInnerHTML).toBeUndefined();
+  });
+});
