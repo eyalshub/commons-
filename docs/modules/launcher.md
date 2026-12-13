@@ -5,8 +5,8 @@
 ## 1. What it does
 `launch.ps1` (PowerShell 5.1), each step logged as one timestamped line in `.commons\launch.log` (never a token or URL):
 1. `GET http://127.0.0.1:4000/health` (2 s timeout). Down: `Start-ScheduledTask "Commons serve"`, else `scripts\serve.ps1` hidden; waits up to 30 s. Still down: no window, a message box names `.commons\serve.log`.
-2. `docker info`. Down: starts Docker Desktop, waits up to 90 s.
-3. `docker compose -f deploy\chat-uis\docker-compose.yml up -d searxng extract tts` (once).
+2. Probes the three helpers first; when all answer it logs `helpers up` and skips Docker entirely (a second click only opens the window). Otherwise `docker info`; down: starts Docker Desktop, waits up to 90 s.
+3. `docker compose -f deploy\chat-uis\docker-compose.yml up -d --no-build --no-recreate searxng extract tts` (once).
 4. Waits up to 30 s each: SearXNG `:8888`, extract `:8889`, tts TCP `:5050`. A failure is logged and never blocks.
 5. `node --env-file=.env src\cli.ts dashboard` into a variable (checked against `^http://(127.0.0.1|localhost):\d+/_commons/?t=`, never written out), then `msedge --app=<url>`; no Edge: the default browser.
 
@@ -16,7 +16,7 @@
 Nothing in code. The user clicks the shortcut. It reuses the "Commons serve" task (`docs/modules/stable-base.md`) and `commons dashboard`.
 
 ### D2 exception
-The user's explicit exception to the "no smokes on `deploy/chat-uis/`" rule: the launcher runs exactly `up -d searxng extract tts`. It never runs `down`, `stop`, `rm`, `restart` or `build`, and never starts `open-webui`. `test/launcher.test.ts` pins this.
+The user's explicit exception to the "no smokes on `deploy/chat-uis/`" rule: the launcher runs exactly `up -d --no-build --no-recreate searxng extract tts`. It never rebuilds or recreates, never runs `down`, `stop`, `rm`, `restart` or `build`, and never starts `open-webui`. `test/launcher.test.ts` pins this.
 
 ## 3. Decisions not in the plan, and why
 - The dashboard link is a one-time token: it stays in a variable, so the log and the console never hold it.

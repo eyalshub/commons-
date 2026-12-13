@@ -1,6 +1,6 @@
 # One click: starts what is missing (serve, Docker Desktop, the searxng/extract/tts helpers) and opens the Commons app in its own Edge window.
 # Every step appends one line to .commons\launch.log. The one-time dashboard URL is held in a variable only: never logged, printed or saved.
-# D2 exception: the only docker command is `up -d searxng extract tts`. Nothing is ever taken away or rebuilt, and Open WebUI is never started here.
+# D2 exception: the only docker commands are `docker info` and `up -d --no-build --no-recreate searxng extract tts`. Nothing is ever taken away, rebuilt or recreated, and Open WebUI is never started here.
 $repo = Split-Path -Parent $PSScriptRoot
 Set-Location $repo
 $log = Join-Path $repo ".commons\launch.log"
@@ -16,8 +16,7 @@ Log "launch started"
 $health = { Test-Http "http://127.0.0.1:4000/health" }
 if (& $health) { Log "serve: already up" } else {
   Log "serve: not answering, starting it"
-  Start-ScheduledTask -TaskName "Commons serve" -ErrorAction SilentlyContinue
-  if (-not $?) {
+  try { Start-ScheduledTask -TaskName "Commons serve" -ErrorAction Stop } catch {
     Log "serve: scheduled task not available, starting scripts\serve.ps1 hidden"
     Start-Process powershell -WindowStyle Hidden -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$repo\scripts\serve.ps1`""
   }
@@ -30,22 +29,24 @@ if (-not (& $health)) {
   exit 1
 }
 
-# 2. Docker Desktop
-if (Test-Docker) { Log "docker: already up" } else {
-  Log "docker: not answering, starting Docker Desktop"
-  Start-Process "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"
-  if (Wait-Until { Test-Docker } 90) { Log "docker: up" } else { Log "docker: still not answering after 90 s" }
-}
-
-# 3. helpers (D2 exception: exactly this one compose command)
-if (Test-Docker) {
-  $null = & docker compose -f deploy\chat-uis\docker-compose.yml up -d searxng extract tts
-  Log "helpers: compose exit code $LASTEXITCODE"
-  # 4. wait for each, a failure is logged and never blocks
-  foreach ($h in @(@("searxng", { Test-Http "http://127.0.0.1:8888/" }), @("extract", { Test-Http "http://127.0.0.1:8889/" }), @("tts", { Test-Tcp 5050 }))) {
-    if (Wait-Until $h[1] 30) { Log "helper $($h[0]): up" } else { Log "helper $($h[0]): not answering after 30 s" }
+# 2-4. helpers: when all three already answer, Docker is not touched at all
+$helpers = @(@("searxng", { Test-Http "http://127.0.0.1:8888/" }), @("extract", { Test-Http "http://127.0.0.1:8889/" }), @("tts", { Test-Tcp 5050 }))
+if (@($helpers | Where-Object { -not (& $_[1]) }).Count -eq 0) { Log "helpers up" } else {
+  if (Test-Docker) { Log "docker: already up" } else {
+    Log "docker: not answering, starting Docker Desktop"
+    Start-Process "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe"
+    if (Wait-Until { Test-Docker } 90) { Log "docker: up" } else { Log "docker: still not answering after 90 s" }
   }
-} else { Log "helpers: skipped, docker is not up" }
+  if (Test-Docker) {
+    # D2 exception: exactly this one compose command; --no-build and --no-recreate keep existing containers as they are
+    $null = & docker compose -f deploy\chat-uis\docker-compose.yml up -d --no-build --no-recreate searxng extract tts
+    Log "helpers: compose exit code $LASTEXITCODE"
+    # a failure is logged and never blocks
+    foreach ($h in $helpers) {
+      if (Wait-Until $h[1] 30) { Log "helper $($h[0]): up" } else { Log "helper $($h[0]): not answering after 30 s" }
+    }
+  } else { Log "helpers: skipped, docker is not up" }
+}
 
 # 5. open the app
 $url = & node --env-file=.env src\cli.ts dashboard 2>$null | Select-Object -Last 1
@@ -59,6 +60,6 @@ if (Get-Command msedge -ErrorAction SilentlyContinue) {
   Start-Process msedge -ArgumentList "--app=$url"
   Log "app: opened in Edge"
 } else {
-  Start-Process $url
-  Log "app: msedge not found, opened in the default browser"
+  try { Start-Process $url -ErrorAction Stop } catch { Log "app: the default browser did not open" }
+  Log "app: msedge not found, tried the default browser"
 }
