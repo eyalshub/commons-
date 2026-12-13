@@ -22,7 +22,7 @@ table, pre, code, .json, .mono { direction: ltr; unicode-bidi: isolate; } /* tec
 .nav a:not(.btn):hover { background: var(--c-bg); }
 .nav a[aria-current="page"] { background: var(--c-bg); font-weight: 600; border-inline-start-color: var(--c-link); }
 .nav .new-chat { inline-size: 100%; margin-block-end: var(--sp-2); }
-.nav .nav-h { font-size: var(--fs-1); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-muted); margin: var(--sp-4) 0 var(--sp-1) var(--sp-2); }
+.nav .nav-h { font-size: var(--fs-1); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-muted); margin: var(--sp-4) 0 var(--sp-1); margin-inline-start: var(--sp-2); }
 .nav .tz { color: var(--c-muted); font-size: 0.85rem; margin: 1.5rem 0.5rem 0; }
 .nav .theme-btn { margin-block-start: var(--sp-2); }
 .nav.collapsed .nav-body, .nav.collapsed .brand { display: none; }
