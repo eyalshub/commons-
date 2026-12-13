@@ -955,6 +955,23 @@ describe("markdown", () => {
     expect(SAFE_SCHEMES).toEqual(["http:", "https:", "mailto:"]);
   });
 
+  test("crafted 20k-character lines parse in linear time (each under 200 ms)", () => {
+    const sp = " ".repeat(20_000);
+    const shapes = {
+      heading: `# a${sp}x`,
+      delim: `a|b\n${sp}x`,
+      trailing: `a${sp}x\n`,
+      codeSpan: `\` ${"a".repeat(20_000)}\``,
+      fenceClose: `\`\`\`\n${"`".repeat(10_000)}${" ".repeat(10_000)}x`,
+    };
+    for (const [name, src] of Object.entries(shapes)) {
+      const t0 = performance.now();
+      splitBlocks(src);
+      renderMarkdown(src);
+      expect(performance.now() - t0, name).toBeLessThan(200);
+    }
+  });
+
   test("renderMarkdown with a shared cache parses the unchanged first block once", () => {
     let misses = 0;
     class Counting extends Map<string, any> {

@@ -16,17 +16,30 @@ export const SAFE_SCHEMES = ["http:", "https:", "mailto:"];
  */
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)/;
-const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
+const HEADING = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
 const HR = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const ITEM = /^( *)([-*+]|\d{1,9}[.)])(?:[ \t]+|$)/;
 const QUOTE = /^ {0,3}>/;
-const DELIM = /^ *\|? *:?-+:? *(?:\| *:?-+:? *)*\|? *$/;
 const PUNCT = /[!-/:-@[-`{-~]/;
 const MAX_DEPTH = 12; // nesting cap for quotes, lists and emphasis: deeper input stays text instead of exhausting the stack
 
+// No regex here pairs two unbounded quantifiers over the same characters: model text is untrusted, and such pairs backtrack quadratically on crafted lines.
+const isSpace = (/** @type {string | undefined} */ c) => c === " " || c === "\t";
+
+/** A heading's text: after the #s, without a closing # run and the spaces around. @param {string} line @param {number} start */
+function headingText(line, start) {
+  let e = line.length;
+  while (e > start && isSpace(line[e - 1])) e--;
+  let h = e;
+  while (h > start && line[h - 1] === "#") h--;
+  if (h === start || isSpace(line[h - 1])) e = h;
+  while (e > start && isSpace(line[e - 1])) e--;
+  return line.slice(start, e).trimStart();
+}
+
 /** Does `line` close a fence opened by `fence`? @param {string} line @param {string} fence */
 function closes(line, fence) {
-  const m = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+  const m = /^ {0,3}(`{3,}|~{3,})$/.exec(line.trimEnd());
   return !!m && m[1][0] === fence[0] && m[1].length >= fence.length;
 }
 
@@ -66,6 +79,9 @@ const parseBlocks = (src, depth) => splitBlocks(src).map((b) => parseBlock(b, de
 /** The cells of a table row, unescaped pipes split. @param {string} line */
 const cells = (line) => line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
 
+/** A table delimiter row: every cell `:?-+:?`. @param {string} line */
+const isDelim = (line) => line.includes("-") && cells(line).every((c) => /^:?-+:?$/.test(c));
+
 /** One block's source → its model. @param {string} src @param {number} [depth] @returns {Block} */
 export function parseBlock(src, depth = 0) {
   const lines = src.split("\n");
@@ -80,10 +96,10 @@ export function parseBlock(src, depth = 0) {
   if (depth > MAX_DEPTH) return paragraph();
   if (lines.length === 1 && HR.test(first)) return { type: "hr" };
   const hd = HEADING.exec(first);
-  if (hd && lines.length === 1) return { type: "heading", level: hd[1].length, inline: parseInline(hd[2] ?? "", depth) };
+  if (hd && lines.length === 1) return { type: "heading", level: hd[1].length, inline: parseInline(headingText(first, hd[0].length), depth) };
   if (QUOTE.test(first)) return { type: "quote", blocks: parseBlocks(lines.map((l) => l.replace(/^ {0,3}> ?/, "")).join("\n"), depth + 1) };
   if (isItem(first)) return parseList(lines, depth);
-  if (lines.length >= 2 && first.includes("|") && DELIM.test(lines[1] ?? "")) {
+  if (lines.length >= 2 && first.includes("|") && isDelim(lines[1] ?? "")) {
     const head = cells(first);
     const delim = cells(lines[1] ?? "");
     if (delim.length === head.length) {
@@ -194,7 +210,9 @@ function parseInline(s, depth) {
   while (i < s.length) {
     const c = s[i] ?? "";
     if (c === "\\" && PUNCT.test(s[i + 1] ?? "")) { buf += s[i + 1]; i += 2; continue; }
-    if (c === "\n" || (c === "\\" && s[i + 1] === "\n")) { buf = buf.replace(/ +$/, ""); push({ type: "br" }); i += c === "\n" ? 1 : 2; continue; }
+    if (c === "\n" || (c === "\\" && s[i + 1] === "\n")) { let e = buf.length;
+      while (buf[e - 1] === " ") e--;
+      buf = buf.slice(0, e); push({ type: "br" }); i += c === "\n" ? 1 : 2; continue; }
     if (c === "`") {
       let n = 1;
       while (s[i + n] === "`") n++;
@@ -206,7 +224,7 @@ function parseInline(s, depth) {
       });
       if (end < 0) { buf += run; i += n; continue; }
       const code = s.slice(i + n, end).replace(/\n/g, " ");
-      push({ type: "code", text: /^ .*[^ ].* $/.test(code) ? code.slice(1, -1) : code });
+      push({ type: "code", text: code.length > 2 && code[0] === " " && code[code.length - 1] === " " && code.trim() !== "" ? code.slice(1, -1) : code });
       i = end + n;
       continue;
     }

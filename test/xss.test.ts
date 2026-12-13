@@ -349,7 +349,7 @@ describe("XSS through the markdown renderer", () => {
   });
 
   test("javascript:, data: and vbscript: links render as plain text, no a", () => {
-    for (const src of ["[x](javascript:alert(1))", "[x](JAVASCRIPT:alert(1))", "[x]( javascript:alert(1))", "[x](java\tscript:alert(1))", "[x](data:text/html,<script>alert(1)</script>)", "[x](vbscript:msgbox(1))"]) {
+    for (const src of ["[x](javascript:alert(1))", "[x](JAVASCRIPT:alert(1))", "[x]( javascript:alert(1))", "[x](java\tscript:alert(1))", "[x](data:text/html,<script>alert(1)</script>)", "[x](vbscript:msgbox(1))", "[x](javascript&#58;alert(1))", "[x](java\nscript:alert(1))"]) {
       expect(anchors(src), src).toEqual([]);
       expect(textOf(renderMarkdown(src)), src).toBe("x");
     }
