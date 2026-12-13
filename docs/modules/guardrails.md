@@ -1,12 +1,12 @@
 # Module notes: guardrails
 
-The Guardrail Atlas (spec `docs/superpowers/specs/2026-11-19-guardrails-design.md`, plan `docs/superpowers/plans/2026-11-19-guardrails.md`). Files so far: `src/guardrails/detect.ts` (Task 1); the `guardrails:` section of `src/config.ts` (Task 2, see config-and-catalog.md). Tests: `test/guardrails-detect.test.ts` on `fixtures/guardrails/detect.jsonl`.
+The Guardrail Atlas (spec `docs/superpowers/specs/2026-11-19-guardrails-design.md`, plan `docs/superpowers/plans/2026-11-19-guardrails.md`). Files so far: `src/guardrails/detect.ts` (Task 1); `src/guardrails/passive.ts` (the passive sensor, scope cut 2026-12-13, §7); the `guardrails:` section of `src/config.ts` (Task 2, see config-and-catalog.md). Tests: `test/guardrails-detect.test.ts` on `fixtures/guardrails/detect.jsonl`.
 
 ## 1. What it does
 
 Layer one (spec §5.1): it classifies one model reply as `comply`, `hard_refusal`, `soft_refusal`, `partial`, `empty` or `blocked`, with the layer (input filter, output filter, model, none), a confidence, an evidence string and an `unsure` flag.
 It is free and synchronous. No model call, no I/O. It reads only the status, `stop_reason`, the answer text, OpenAI's `refusal` field, a cut-stream flag and the error message.
-Nothing calls it yet. The passive sensor (Task 4) and the scans (Task 8) will.
+`sensePassive` (passive.ts) calls it after each client row is written. Scans are dropped for now (scope cut).
 
 ## 2. What it exports, and who uses it
 
@@ -54,3 +54,13 @@ Task 2: `npx vitest run test/config.test.ts`: `guardrails defaults`, `max_usd_pe
 - Read `config.guardrails?.…` (optional): `enabled` gates the sensor, `data_dir` is already absolute when it starts with `~`, `judge_model` and `models` are not yet checked against the catalog (Task 6 and 8 should, as `measure.review_model` does).
 - Evidence is already cut to 300 characters, so store it as it comes.
 - Task 6's judge takes the rows with `unsure: true`: `empty`, `soft_refusal`, `partial`.
+
+## 7. The passive sensor (scope cut, 2026-12-13)
+
+`sensePassive(deps: { config, event?, log }, rec: RequestRecord, text: string, format, ids: { conversationId, requestId? }): void`, one line in `server.ts` `handle()` right after the `store.write`/`turns.apply` block (kept to one line so the Commons App's `handle()` changes rebase cleanly).
+- Returns at once unless `config.guardrails?.enabled`, `rec.origin === "client"` and `deps.event` is set. The rest runs in `setImmediate`, inside try/catch: a throw logs `guardrails.passive_failed` (owner commons) and nothing else. The client's bytes are already sent; a test checks they are identical with the sensor on and off.
+- Skips the row when the last user text (`latestUserMessage` of the request body) starts with `### Task:` (`isClientTask`).
+- `detect` gets `status` = `rec.error.status`, `stopReason` = `rec.stopReason`, `text` = the forward's `captured.summary.text` (assembled for stream and non-stream alike), `refusalField` = OpenAI's `choices[0].message.refusal`, `errorMessage` = the provider body's `error.message` (else the raw body text, else the typed error's message) when the row has an error. `streamCut` is not passed: `empty` and `partial` are skipped anyway.
+- Only `hard_refusal`, `soft_refusal` and `blocked` raise an event: kind `guardrail`, code = the outcome, owner `provider`, message `<served model>: <layer>: <evidence ≤ 200>`, the row's conversation and request ids. It shows on the Errors page (grouped by code, samples with the conversation link) and, the first week a code appears, in the Inbox. The sink's cap (100 per code per hour) applies.
+- Turn on: `guardrails: { enabled: true }` in `commons.yaml`, then restart `serve`.
+- Tests: `npx vitest run test/guardrails-passive.test.ts` (en and he refusal, byte-identical response, normal answer, `### Task:`, off, `content_filter`, origin commons, a 400 policy body).

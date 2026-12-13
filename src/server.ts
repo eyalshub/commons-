@@ -30,6 +30,7 @@ import { errorBody } from "./errors.ts";
 import type { EventInput } from "./events.ts";
 import { Cooldowns, pickFallback, type Attempt } from "./fallback.ts";
 import { forward, type Sink } from "./forward.ts";
+import { sensePassive } from "./guardrails/passive.ts";
 import {
   conversationIdOf,
   firstPersonText,
@@ -953,6 +954,7 @@ async function handle(
   } catch (e) {
     log(typed(e, "record.turn_failed"), ids);
   }
+  sensePassive({ config: deps.config, event: deps.event, log }, rec, captured.summary.text, format, ids); // guardrails, off the response path
   // a used discovered price joins this run's snapshot (C3), also for a catalog entry with no yaml price; an existing key never changes
   const price = deps.runId
     ? deps.catalog.price(served.model, served.providerName)

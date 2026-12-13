@@ -297,7 +297,7 @@ function inboxCount(db: DatabaseSync): number {
 }
 
 /** The event kinds the Errors page and the inbox's new codes list (M7 review: fallback, hook, reflection were written but never shown). */
-const SHOWN_KINDS = "('error', 'refusal', 'auth', 'fallback', 'hook', 'reflection')";
+const SHOWN_KINDS = "('error', 'refusal', 'auth', 'fallback', 'hook', 'reflection', 'guardrail')";
 
 export function inbox(db: DatabaseSync, now = new Date()) {
   const week = isoWeek(now);
