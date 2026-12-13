@@ -6,6 +6,7 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
+import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import {
   CatalogError,
@@ -29,7 +30,7 @@ import {
 import { errorBody } from "./errors.ts";
 import type { EventInput } from "./events.ts";
 import { Cooldowns, pickFallback, type Attempt } from "./fallback.ts";
-import { forward, type Sink } from "./forward.ts";
+import { forward, type Captured, type Sink } from "./forward.ts";
 import { sensePassive } from "./guardrails/passive.ts";
 import {
   conversationIdOf,
@@ -39,7 +40,7 @@ import {
 } from "./identity.ts";
 import { checkClient, RateWindow } from "./client-limits.ts";
 import { matchProfile, uiMemory, type Matched } from "./profiles.ts";
-import type { RecordStore, RequestRecord, TypedError } from "./record.ts";
+import type { RecordStore, RequestRecord, TypedError, Usage } from "./record.ts";
 import type { RouteTier } from "./route-rules.ts";
 import { AUTO_ALIAS, readAgentAsked, route as routeModel, unbindFailed } from "./router.ts";
 import { addRunPrice } from "./runs.ts";
@@ -76,10 +77,19 @@ export type ServerDeps = {
 };
 const HOOK_ROUTE = "/v1/hooks/claude-code";
 
-// what the app chat route learns from the pipeline (Commons App G2); the fields come with Task 7
-export type RouteFact = Record<string, never>;
-export type MemoryFact = Record<string, never>;
-export type DoneFact = Record<string, never>;
+// what the app chat route learns from the pipeline (Commons App G2): the commons.route, commons.memory and commons.done events
+/** The pick, once routing resolved; decided_by, reason and decision_id only when smart routing ran for this request. */
+export type RouteFact = {
+  model: string; requested: string; source: string; tier: string | null; family: string | null; rung: number | null;
+  decided_by: string | null; reason: string | null; decision_id: string | null; switched_from: string | null;
+};
+/** The memories injected into this request; only when the context step ran. */
+export type MemoryFact = { status: string; items: { id: string; title: string }[] };
+/** After the record write: the row (null when the write failed), what answered, what it cost, and how it ended. */
+export type DoneFact = {
+  request_id: string | null; conversation_id: string; served_model: string; usage: Usage; cost_usd: number | null; duration_ms: number;
+  fallback: { from: string; to: string; reason: string } | null; error: { code: string; status?: number; message?: string } | null;
+};
 /** One app chat request run through `handle` in-process (G1): the profile, headers and body stand in for the inbound request's; the answer goes to `sink`. */
 export type AppCall = {
   matched: Matched;
@@ -89,6 +99,82 @@ export type AppCall = {
   facts: { route(f: RouteFact): void; memory(f: MemoryFact): void; done(f: DoneFact): void };
 };
 export type AppChat = (req: IncomingMessage, res: ServerResponse, call: AppCall) => Promise<void>;
+
+/** commons.route: `smartConversation` is set only when smart routing ran for this request; its newest decision is then read (fails open to nulls). */
+function routeFact(
+  db: DatabaseSync,
+  requested: string,
+  resolved: Resolved,
+  tier: string | null,
+  ladder: { family: Family; rung: Rung } | undefined,
+  switchedFrom: string | null,
+  smartConversation: string | null,
+): RouteFact {
+  let decision: { id: string; decided_by: string; reason: string } | undefined;
+  if (smartConversation !== null)
+    try {
+      decision = db
+        .prepare("select id, decided_by, reason from route_decisions where conversation_id = ? order by at desc, rowid desc limit 1")
+        .get(smartConversation) as typeof decision;
+    } catch {
+      decision = undefined; // a busy database costs the event its decision, never the request
+    }
+  return {
+    model: resolved.model,
+    requested,
+    source: resolved.source,
+    tier,
+    family: ladder?.family ?? null,
+    rung: ladder?.rung ?? null,
+    decided_by: decision?.decided_by ?? null,
+    reason: decision?.reason ?? null,
+    decision_id: decision?.id ?? null,
+    switched_from: switchedFrom,
+  };
+}
+
+/** commons.memory: the injected ids in their order, titles in one query (an unreadable title is ""). */
+function memoryFact(db: DatabaseSync, ctx: ContextResult): MemoryFact {
+  const titles = new Map<string, string>();
+  if (ctx.items.length)
+    try {
+      const rows = db
+        .prepare(`select id, title from memories where id in (${ctx.items.map(() => "?").join(", ")})`)
+        .all(...ctx.items) as { id: string; title: string }[];
+      for (const r of rows) titles.set(r.id, r.title);
+    } catch {
+      // fail open: the ids still go out
+    }
+  return { status: ctx.status, items: ctx.items.map((id) => ({ id, title: titles.get(id) ?? "" })) };
+}
+
+/** commons.done: the last failed attempt names the fallback; else a cool model skipped before the call (`skippedTo`: the model used instead). */
+function doneFact(
+  conversationId: string,
+  requestId: string | null,
+  captured: Captured,
+  durationMs: number,
+  skipped: { from: string; to: string } | undefined,
+): DoneFact {
+  const last = captured.attempts.at(-1);
+  const e = captured.error;
+  return {
+    request_id: requestId,
+    conversation_id: conversationId,
+    served_model: captured.servedModel,
+    usage: captured.usage,
+    cost_usd: captured.costUsd,
+    duration_ms: durationMs,
+    fallback: last
+      ? { from: last.model, to: captured.servedModel, reason: last.reason }
+      : skipped
+        ? { ...skipped, reason: "cooldown" }
+        : null,
+    error: e
+      ? { code: e.code, ...(e.status !== undefined ? { status: e.status } : {}), ...(e.message !== undefined ? { message: e.message } : {}) }
+      : null,
+  };
+}
 
 const BODY_LIMIT = 20 * 1024 * 1024;
 const JSON_HDR = { "content-type": "application/json" };
@@ -637,6 +723,7 @@ async function handle(
   let smartTier: RouteTier | undefined;
   let smartLadder: { family: Family; rung: Rung } | undefined;
   let agentRouted = false; // Stage B1.5: an @read message went to the read agent
+  let smartRan = false; // the app's commons.route reads this request's route decision only then
   try {
     if (body.model === AUTO_ALIAS) {
       try {
@@ -684,6 +771,7 @@ async function handle(
             },
           );
           ({ resolved, switchedFrom } = smart);
+          smartRan = true;
           smartTier = smart.tier;
           smartLadder =
             smart.rung && smart.family
@@ -784,6 +872,7 @@ async function handle(
       [skipped, resolved] = [resolved, alt];
     else fallback = alt;
   }
+  if (app) app.facts.route(routeFact(deps.store.db, body.model, resolved, smartTier ?? tier ?? null, smartLadder, switchedFrom, smartRan ? identity.conversationId : null));
 
   // 4. context: memory blocks go into user messages of the forwarded copy only; the record keeps the client's body
   let ctx: ContextResult | undefined;
@@ -823,6 +912,7 @@ async function handle(
       };
     }
     res.setHeader("x-commons-context", ctx.header); // merged into forward's writeHead
+    if (app) app.facts.memory(memoryFact(deps.store.db, ctx));
   }
 
   // 5. forward; the inbound credential is dropped here. A client disconnect before the response ends aborts the upstream
@@ -878,65 +968,96 @@ async function handle(
     }
   }
 
-  // 6. record, 7. turns; failures here are logged, never sent to the client
-  // the user pair is the tracker's input, not the record's: its sha256 key would be masked as a secret and the text stored twice (memory Stage 1a)
-  const recorded = { ...delta, user: undefined };
-  const rec: RequestRecord = {
-    identity,
-    at: new Date(t0).toISOString(),
-    endpoint,
-    origin: "client",
-    ...(side ? { purpose: "side" } : {}),
-    requestedModel: body.model,
-    servedModel: captured.servedModel,
-    servedProvider: captured.servedProvider,
-    stream: captured.stream,
-    requestBody: body,
-    responseBody: captured.responseBody,
-    delta: ctx
-      ? { ...recorded, context: { status: ctx.status, items: ctx.items } }
-      : recorded,
-    usage: captured.usage,
-    costUsd: captured.costUsd,
-    firstByteMs: captured.firstByteMs,
-    durationMs: Date.now() - t0,
-    stopReason: captured.summary.stopReason,
-    error: captured.error,
-    switchedFrom,
-    meta: {
-      profile: matched?.name ?? null,
-      identitySource: identity.source,
-      routeSource: body.model === AUTO_ALIAS ? "alias" : resolved.source,
-      providerKind: served.provider.kind,
-      translated: captured.translated,
-      parseFault: captured.parseFault?.code ?? null,
-      droppedFields: captured.droppedFields,
-      commonsMs,
-      identityMs,
-      routeMs,
-      contextMs: ctx?.contextMs ?? null,
-      embedMs: ctx?.embedMs ?? null,
-      lostRace: ctx?.lostRace ?? false,
-      uiMemory: !!chat && uiMemory(body, format),
-      shape: requestShape(body),
-    },
-  };
-  deps.onRequest?.(captured.status, rec);
+  const durationMs = Date.now() - t0;
   // the forward's errors are logged after the write so their events carry the row's id
   const ids: { conversationId: string; requestId?: string } = {
     conversationId: identity.conversationId,
   };
   try {
-    const { requestId, seq, conversationId } = deps.store.write(rec);
-    ids.requestId = requestId;
-    if (ctx?.candidates.length) {
+    // 6. record, 7. turns; failures here are logged, never sent to the client
+    // the user pair is the tracker's input, not the record's: its sha256 key would be masked as a secret and the text stored twice (memory Stage 1a)
+    const recorded = { ...delta, user: undefined };
+    const rec: RequestRecord = {
+      identity,
+      at: new Date(t0).toISOString(),
+      endpoint,
+      origin: "client",
+      ...(side ? { purpose: "side" } : {}),
+      requestedModel: body.model,
+      servedModel: captured.servedModel,
+      servedProvider: captured.servedProvider,
+      stream: captured.stream,
+      requestBody: body,
+      responseBody: captured.responseBody,
+      delta: ctx
+        ? { ...recorded, context: { status: ctx.status, items: ctx.items } }
+        : recorded,
+      usage: captured.usage,
+      costUsd: captured.costUsd,
+      firstByteMs: captured.firstByteMs,
+      durationMs,
+      stopReason: captured.summary.stopReason,
+      error: captured.error,
+      switchedFrom,
+      meta: {
+        profile: matched?.name ?? null,
+        identitySource: identity.source,
+        routeSource: body.model === AUTO_ALIAS ? "alias" : resolved.source,
+        providerKind: served.provider.kind,
+        translated: captured.translated,
+        parseFault: captured.parseFault?.code ?? null,
+        droppedFields: captured.droppedFields,
+        commonsMs,
+        identityMs,
+        routeMs,
+        contextMs: ctx?.contextMs ?? null,
+        embedMs: ctx?.embedMs ?? null,
+        lostRace: ctx?.lostRace ?? false,
+        uiMemory: !!chat && uiMemory(body, format),
+        shape: requestShape(body),
+      },
+    };
+    deps.onRequest?.(captured.status, rec);
+    try {
+      const { requestId, seq, conversationId } = deps.store.write(rec);
+      ids.requestId = requestId;
+      if (ctx?.candidates.length) {
+        try {
+          deps.store.writeContextItems(requestId, ctx.candidates);
+        } catch (e) {
+          // evidence never costs the turn its tracking; the code is forced so the event says what failed
+          log(
+            {
+              code: "record.context_items_failed",
+              owner: "commons",
+              retry: "never",
+              message: e instanceof Error ? e.message : String(e),
+            },
+            ids,
+          );
+        }
+      }
+      if (
+        endpoint !== "count_tokens" &&
+        !captured.error &&
+        delta.kind !== "side_call"
+      )
+        deps.turns.apply(conversationId, requestId, seq, delta, captured.summary);
+    } catch (e) {
+      log(typed(e, "record.turn_failed"), ids);
+    }
+    sensePassive({ config: deps.config, event: deps.event, log }, rec, captured.summary.text, format, ids); // guardrails, off the response path
+    // a used discovered price joins this run's snapshot (C3), also for a catalog entry with no yaml price; an existing key never changes
+    const price = deps.runId
+      ? deps.catalog.price(served.model, served.providerName)
+      : undefined;
+    if (price) {
       try {
-        deps.store.writeContextItems(requestId, ctx.candidates);
+        addRunPrice(deps.store.db, deps.runId!, served.model, price); // the row's served_model, which cost.ts reads
       } catch (e) {
-        // evidence never costs the turn its tracking; the code is forced so the event says what failed
         log(
           {
-            code: "record.context_items_failed",
+            code: "record.price_failed",
             owner: "commons",
             retry: "never",
             message: e instanceof Error ? e.message : String(e),
@@ -945,65 +1066,41 @@ async function handle(
         );
       }
     }
-    if (
-      endpoint !== "count_tokens" &&
-      !captured.error &&
-      delta.kind !== "side_call"
-    )
-      deps.turns.apply(conversationId, requestId, seq, delta, captured.summary);
-  } catch (e) {
-    log(typed(e, "record.turn_failed"), ids);
-  }
-  sensePassive({ config: deps.config, event: deps.event, log }, rec, captured.summary.text, format, ids); // guardrails, off the response path
-  // a used discovered price joins this run's snapshot (C3), also for a catalog entry with no yaml price; an existing key never changes
-  const price = deps.runId
-    ? deps.catalog.price(served.model, served.providerName)
-    : undefined;
-  if (price) {
-    try {
-      addRunPrice(deps.store.db, deps.runId!, served.model, price); // the row's served_model, which cost.ts reads
-    } catch (e) {
-      log(
-        {
-          code: "record.price_failed",
-          owner: "commons",
-          retry: "never",
-          message: e instanceof Error ? e.message : String(e),
+    // M7 §8: one event per attempt that did not answer, on the request's row (the cooldown itself happened in onAttempt)
+    if (skipped)
+      deps.event?.({
+        kind: "fallback",
+        code: "fallback.cooldown",
+        ...ids,
+        json: {
+          from: skipped.model,
+          to: resolved.model,
+          status: null,
+          retry_after: null,
+          tier,
         },
-        ids,
-      );
+      });
+    for (const a of captured.attempts) {
+      deps.event?.({
+        kind: "fallback",
+        code: `fallback.${a.reason}`,
+        ...ids,
+        json: {
+          from: a.model,
+          to: captured.servedModel,
+          status: a.status,
+          retry_after: a.retryAfter,
+          tier,
+        },
+      });
     }
+    if (captured.error) log(captured.error, ids);
+    if (captured.parseFault) log(captured.parseFault, ids);
+
+  } finally {
+    // the app's commons.done: exactly once after forward returned, whatever failed above
+    if (app) app.facts.done(doneFact(identity.conversationId, ids.requestId ?? null, captured, durationMs, skipped && { from: skipped.model, to: resolved.model }));
   }
-  // M7 §8: one event per attempt that did not answer, on the request's row (the cooldown itself happened in onAttempt)
-  if (skipped)
-    deps.event?.({
-      kind: "fallback",
-      code: "fallback.cooldown",
-      ...ids,
-      json: {
-        from: skipped.model,
-        to: resolved.model,
-        status: null,
-        retry_after: null,
-        tier,
-      },
-    });
-  for (const a of captured.attempts) {
-    deps.event?.({
-      kind: "fallback",
-      code: `fallback.${a.reason}`,
-      ...ids,
-      json: {
-        from: a.model,
-        to: captured.servedModel,
-        status: a.status,
-        retry_after: a.retryAfter,
-        tier,
-      },
-    });
-  }
-  if (captured.error) log(captured.error, ids);
-  if (captured.parseFault) log(captured.parseFault, ids);
 }
 
 /** A throw out of `handle`: logged, then the response ends (a 500 when nothing was sent yet). */

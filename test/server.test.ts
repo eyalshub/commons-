@@ -17,6 +17,8 @@ import { renderCostTable, priceRequests } from "../src/cost.ts";
 import type { EmbedOf } from "../src/memory/search.ts";
 import { Cooldowns } from "../src/fallback.ts";
 import { conversationIdOf } from "../src/identity.ts";
+import { sseEvents } from "../src/sse.ts";
+import { CLASSIFIER_SYSTEM } from "../src/classify.ts";
 
 type Obj = Record<string, any>;
 
@@ -1430,6 +1432,104 @@ async function startApp(opts: Parameters<typeof startCommons>[1] = {}) {
     fetch(`${c.base}/_commons/api/v1/chat`, { method: "POST", headers: { "content-type": "application/json", cookie, origin }, body: JSON.stringify(b), signal });
 }
 const APP_BODY = { chat_id: "tab_abc12345", model: "gpt-5-codex", messages: [{ role: "user", content: "hi" }] };
+type AppEvent = { event?: string; data: string; raw: Uint8Array };
+/** Every event of an app chat response; the commons.* ones are named, the provider's are not. */
+async function appEvents(res: Response): Promise<AppEvent[]> {
+  const out: AppEvent[] = [];
+  for await (const e of sseEvents(res.body!)) out.push(e);
+  return out;
+}
+const named = (evs: AppEvent[], name: string): Obj => JSON.parse(evs.find((e) => e.event === name)!.data);
+const providerText = (evs: AppEvent[]) => Buffer.concat(evs.filter((e) => e.event === undefined).map((e) => e.raw)).toString();
+const ROUTE_KEYS = ["decided_by", "decision_id", "family", "model", "reason", "requested", "rung", "source", "switched_from", "tier"];
+
+test("app chat events: route first, provider frames, done last with request id, usage and cost", async () => {
+  const chat = await startApp();
+  const res = await chat(APP_BODY);
+  expect(res.status).toBe(200);
+  const evs = await appEvents(res);
+  expect(evs.length).toBeGreaterThan(2);
+  expect(evs[0]!.event).toBe("commons.route");
+  expect(evs.at(-1)!.event).toBe("commons.done");
+  expect(evs.slice(1, -1).every((e) => e.event === undefined)).toBe(true); // no memory event: memory is off
+  const route = named(evs, "commons.route");
+  expect(Object.keys(route).sort()).toEqual(ROUTE_KEYS);
+  expect(route).toMatchObject({ model: "gpt-5-codex", requested: "gpt-5-codex", source: "catalog", decided_by: null, reason: null, decision_id: null, switched_from: null, family: null, rung: null });
+  const done = named(evs, "commons.done");
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  const row = rows()[0]!;
+  expect(done).toEqual({
+    request_id: row.id,
+    conversation_id: conversationIdOf("tab_abc12345"),
+    served_model: "gpt-5-codex",
+    usage: { input: row.usage_input, output: row.usage_output, cache_read: row.cache_read, cache_write: row.cache_write },
+    cost_usd: row.cost_usd,
+    duration_ms: row.duration_ms,
+    fallback: null,
+    error: null,
+  });
+  expect(done.usage.input).toBeGreaterThan(0);
+});
+
+test("app chat events: memory lists the injected ids and titles", async () => {
+  const chat = await startApp({ memory: { enabled: true, seed: [{ kind: "preference", title: "Deploy window", content: "Mon-Wed before 14:00 UTC", project: null }] } });
+  const res = await chat({ ...APP_BODY, messages: [{ role: "user", content: "when is the deploy window?" }] });
+  const evs = await appEvents(res);
+  expect(evs.slice(0, 2).map((e) => e.event)).toEqual(["commons.route", "commons.memory"]); // both before the first provider frame
+  expect(evs[2]!.event).toBeUndefined();
+  const { id } = c.db.prepare("select id from memories").get() as Obj;
+  expect(named(evs, "commons.memory")).toEqual({ status: "ok", items: [{ id, title: "Deploy window" }] });
+});
+
+test("app chat events: commons-auto with smart routing carries decided_by and the decision id", async () => {
+  const classifier = (b: Obj) => b.messages?.[0]?.content === CLASSIFIER_SYSTEM;
+  const chat = await startApp({
+    models: [
+      { name: "m-fast", provider: "openai", tier: "fast", price: { in: 0.1, out: 0.4 } },
+      { name: "m-bal", provider: "openai", tier: "balanced", price: { in: 1, out: 4 } },
+      { name: "m-deep", provider: "openai", tier: "deep", price: { in: 3, out: 15 } },
+    ],
+    aliases: { "commons-auto": { pick: "balanced" } },
+    routing: { fallback: true, smart: true, classifier: "m-fast", classifier_timeout_ms: 2000, classifier_max_chars: 4000, daily_cap_usd: null, min_confidence: 0.7, signals: true },
+    reply: (b) => (classifier(b) ? { content: [{ role: "assistant", content: '{"tier":"deep","confidence":0.9,"reason":"test"}' }] } : undefined),
+  });
+  const evs = await appEvents(await chat({ ...APP_BODY, model: "commons-auto" }));
+  const newest = c.db.prepare("select id, decided_by, reason from route_decisions order by at desc, rowid desc limit 1").get() as Obj;
+  expect(newest).toBeDefined();
+  expect(named(evs, "commons.route")).toMatchObject({ model: "m-deep", requested: "commons-auto", tier: "deep", decided_by: newest.decided_by, reason: newest.reason, decision_id: newest.id });
+  expect(newest.decided_by).toBe("model");
+  expect(evs.at(-1)!.event).toBe("commons.done");
+});
+
+test("app chat events: an upstream 500 ends in done.error, no raw body on the wire", async () => {
+  const chat = await startApp({ statusByModel: { "gpt-5-codex": { status: 500 } } });
+  const res = await chat(APP_BODY);
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
+  const evs = await appEvents(res);
+  const up = c.mock.calls[0]! as Obj;
+  expect(up.response).toContain("server_error");
+  const wire = Buffer.concat(evs.map((e) => e.raw)).toString();
+  expect(wire).not.toContain(up.response);
+  expect(wire).not.toContain("server_error");
+  expect(evs.map((e) => e.event)).toEqual(["commons.route", "commons.done"]);
+  expect(named(evs, "commons.done").error).toEqual({ code: "upstream.http_500", status: 500, message: "mock upstream answered 500" });
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  expect(named(evs, "commons.done").request_id).toBe(rows()[0]!.id);
+});
+
+test("app chat events: a fallback is named in done", async () => {
+  const chat = await startApp({
+    models: [{ name: "gpt-a", provider: "openai", tier: "balanced" }, { name: "gpt-b", provider: "openai", tier: "balanced" }],
+    aliases: { "commons-auto": { pick: "balanced" } },
+    statusByModel: { "gpt-a": { status: 529 } },
+  });
+  const evs = await appEvents(await chat({ ...APP_BODY, model: "commons-auto" }));
+  expect(called(c)).toEqual(["gpt-a", "gpt-b"]);
+  expect(named(evs, "commons.route")).toMatchObject({ model: "gpt-a", requested: "commons-auto", tier: "balanced" });
+  expect(named(evs, "commons.done")).toMatchObject({ served_model: "gpt-b", fallback: { from: "gpt-a", to: "gpt-b", reason: "unavailable" }, error: null });
+  expect(providerText(evs)).toMatch(/^data: /);
+});
 
 test("app chat: an OpenAI stream passes through /_commons/api/v1/chat and is recorded under profile app", async () => {
   const chat = await startApp();
@@ -1438,10 +1538,10 @@ test("app chat: an OpenAI stream passes through /_commons/api/v1/chat and is rec
   expect(res.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
   expect(res.headers.get("cache-control")).toBe("no-store");
   expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-  const text = await res.text();
+  const evs = await appEvents(res);
   const up = c.mock.calls[0]! as Obj;
-  expect(text).toBe(up.response); // the provider's data: frames, in order, unchanged
-  expect(text).toMatch(/^data: /);
+  expect(providerText(evs)).toBe(up.response); // the provider's data: frames, in order, unchanged (between commons.route and commons.done)
+  expect(providerText(evs)).toMatch(/^data: /);
   expect(up.body).toMatchObject({ model: "gpt-5-codex", stream: true, messages: [{ role: "user", content: "hi" }] });
   // the page's cookie, origin and host never reach the provider; its authorization is the provider key
   expect(up.headers.cookie).toBeUndefined();

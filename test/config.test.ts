@@ -201,8 +201,12 @@ test("clients.app may omit token; another profile without token is refused", () 
   expect(c.clients.app).toEqual({ mode: "chat", project: "home", side_models: [] });
   expect(ownSecrets(c)).toEqual(["k"]); // no token to mask
   expect(() => loadConfig(write(`${base}clients:\n  openwebui: { mode: chat }\n`), { A: "k" })).toThrow(/clients\.openwebui\.token: .*only clients\.app/);
-  // app with a token is still held to the 16-character rule
-  expect(() => loadConfig(write(`${base}clients:\n  app: { token: short }\n`), { A: "k" })).toThrow(/clients\.app\.token: must be at least 16 characters/);
+});
+
+test("clients.app with a token is refused", () => {
+  // the app profile is reached only through the dashboard session: a token would let /v1 select it
+  for (const token of ["short", "app-token-0123456789"])
+    expect(() => loadConfig(write(`${base}clients:\n  app: { token: ${token} }\n`), { A: "k" })).toThrow(/clients\.app\.token: .*not allowed/);
 });
 
 test("clients.<name>.limits: daily_usd and rpm parse; absent = no cap; negative or zero refused", () => {

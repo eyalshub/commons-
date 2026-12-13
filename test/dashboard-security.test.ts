@@ -184,6 +184,7 @@ test("POST /chat refuses: no session 401, another Origin 403, another Host 403, 
   await bad({ ...base, messages: [] }, /^messages: /);
   await bad({ ...base, messages: [{ role: "system", content: "x" }] }, /^messages\.0\.role: /);
   await bad({ ...base, messages: [{ role: "user", content: "hi" }, { role: "assistant", content: "yo" }] }, /^messages: .*user/);
+  await bad({ ...base, messages: [{ role: "user", content: " \n " }] }, /^messages: .*empty/); // no empty paid call
   await bad({ ...base, stream: false }, /body|stream/); // strict: no other field
   await bad(undefined, /^chat_id: /); // an empty body is an empty object
   expect((await post({ cookie, origin }, "{")).status).toBe(400);

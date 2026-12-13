@@ -154,7 +154,7 @@ export type BackupConfig = { dir: string | null; keep: number };
 export type SpendConfig = { warn_usd: number | null; hard_usd: number | null };
 /** A client known by its token (M6 §6.1); project defaults to "personal" in chat mode (D3). */
 export type ClientProfile = {
-  token?: string; // absent only for clients.app, which /v1 can therefore never select
+  token?: string; // absent only for clients.app (refused there), which /v1 can therefore never select
   mode: "chat" | "agent";
   project?: string;
   side_models: string[];
@@ -268,7 +268,7 @@ const schema = z
       .record(
         z
           .object({
-            token: z.string().optional(), // only clients.app (Commons App, reached through the dashboard session) may omit it
+            token: z.string().optional(), // only clients.app (Commons App, reached through the dashboard session) omits it, and must
             mode: z.enum(["chat", "agent"]).default("agent"),
             project: z.string().optional(),
             side_models: z.array(z.string()).default([]),
@@ -291,6 +291,9 @@ const schema = z
         for (const [name, p] of Object.entries(clients))
           if (name !== "app" && p.token === undefined)
             ctx.addIssue({ code: z.ZodIssueCode.custom, path: [name, "token"], message: "required (only clients.app may omit it)" });
+          else if (name === "app" && p.token !== undefined)
+            // the app profile is reached only through the dashboard session: a token would let a /v1 request select it
+            ctx.addIssue({ code: z.ZodIssueCode.custom, path: [name, "token"], message: "not allowed: the Commons App is reached through the dashboard session, so /v1 can never select clients.app" });
       })
       .default({}),
     require_token: z.boolean().default(false),
