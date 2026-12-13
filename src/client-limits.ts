@@ -48,7 +48,8 @@ export function checkClient(
       return {
         status: 403,
         code: "client_spend_cap",
-        message: `clients.${name}.limits.daily_usd: $${spent.toFixed(4)} spent today (${deps.config.timezone}) of the $${daily_usd.toFixed(2)} limit. Raise it in commons.yaml and restart serve.`,
+        // "spending limit": the phrase Hermes reads as billing on a 403 (else auth: an API-key error in Telegram)
+        message: `Daily spending limit reached: clients.${name}.limits.daily_usd: $${spent.toFixed(4)} spent today (${deps.config.timezone}) of the $${daily_usd.toFixed(2)} limit. Raise it in commons.yaml and restart serve.`,
       };
   }
   if (rpm !== undefined) {

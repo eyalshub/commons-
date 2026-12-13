@@ -13,7 +13,7 @@ clients:
     limits: { daily_usd: 1, rpm: 20 }
 ```
 
-A request whose token matches a profile with `limits` is checked after identity and before the global spend check, so before any routing call. Over `daily_usd` today → **403 `client_spend_cap`**. Over `rpm` in the last 60 s → **429 `client_rate_limit`** with a `Retry-After` header. Both go through the server's `refuse`: no request row, one `refusal` event. A client cap stops a runaway agent loop (Hermes cron) before it spends the day's global budget and blocks the other clients.
+A request whose token matches a profile with `limits` is checked after identity and before the global spend check, so before any routing call. Over `daily_usd` today → **403 `client_spend_cap`**; its message starts `Daily spending limit reached:`, because Hermes reads a 403 containing "spending limit" as billing (any other 403 is an auth error to it). Over `rpm` in the last 60 s → **429 `client_rate_limit`** with a `Retry-After` header. Both go through the server's `refuse`: no request row, one `refusal` event. A client cap stops a runaway agent loop (Hermes cron) before it spends the day's global budget and blocks the other clients.
 
 ## 2. What it exports, and who uses it
 
@@ -47,4 +47,4 @@ A request whose token matches a profile with `limits` is checked after identity 
 
 ## 6. What the next stage needs to know
 
-Hermes on contract C1 is the first user: give `clients.hermes` a `limits` block. How Hermes reacts to 403 and 429 (retry, fallback swap) is not known yet; test it locally with a very low cap before it goes live. A new kind of cap (monthly, tokens) is one field in `limits` plus one check in `checkClient`.
+Hermes on contract C1 is the first user: give `clients.hermes` a `limits` block. How Hermes v0.22.5 reacts (read in its source, 2026-12-13; `deploy/agents/hermes/README.md`): a 403 with "spending limit" is billing, not retried, no fallback configured; a 429 waits `Retry-After`, up to 3 retries. A new kind of cap (monthly, tokens) is one field in `limits` plus one check in `checkClient`.

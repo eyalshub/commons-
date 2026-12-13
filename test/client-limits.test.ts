@@ -48,7 +48,7 @@ test("budget counts this profile's client rows by their own profile, and Commons
   const r = checkClient(deps, "hermes", profile({ daily_usd: 1 }), NOW);
   expect(r?.status).toBe(403);
   expect(r?.code).toBe("client_spend_cap");
-  expect(r?.message).toMatch(/clients\.hermes\.limits\.daily_usd: \$1\.5000 spent today \(UTC\) of the \$1\.00 limit/);
+  expect(r?.message).toMatch(/^Daily spending limit reached: clients\.hermes\.limits\.daily_usd: \$1\.5000 spent today \(UTC\) of the \$1\.00 limit\. Raise it in commons\.yaml and restart serve\.$/);
   expect(checkClient(deps, "other", profile({ daily_usd: 9 }), NOW)).toBeNull();
   const rate = checkClient(deps, "other", profile({ rpm: 1 }), NOW) ?? checkClient(deps, "other", profile({ rpm: 1 }), NOW);
   expect(rate).toMatchObject({ status: 429, code: "client_rate_limit", retryAfter: 60 });

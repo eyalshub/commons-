@@ -52,7 +52,7 @@ Read from `hermes-agent/` (v0.22.5, read only) on 2026-12-13. Hermes retries in 
 
 | Commons answers | Hermes classifies it as | What happens |
 |---|---|---|
-| 403 `client_spend_cap` (over `daily_usd`) | `auth` (its message matches none of Hermes' billing phrases) | Not retried; the turn ends. In Telegram the user sees an API-key error, not "the daily cap is reached". A cron job fails and its failure notice goes to Telegram |
+| 403 `client_spend_cap` (over `daily_usd`) | `billing`: the message starts `Daily spending limit reached:`, and Hermes' `_status_403` reads a 403 containing `"spending limit"` as billing (before 2026-12-13 it matched nothing and read as `auth`, an API-key error) | Not retried; the turn ends with Hermes' billing message. A cron job fails and its failure notice goes to Telegram |
 | 429 `client_rate_limit` + `Retry-After` (over `rpm`) | `rate_limit` | Waits `Retry-After` (≤ 60 s here; Hermes caps it at 600 s), up to 3 retries; then the turn ends with a "max retries" message. Not in the auto-recovery ladder |
 | connection refused (serve down) | `timeout` (transport) | 3 retries with jittered backoff (2 s base), one client rebuild and 3 more, then the auto-recovery ladder: 5 cycles of 15/30/60/60/60 s with a visible countdown. Several minutes before the turn fails |
 
