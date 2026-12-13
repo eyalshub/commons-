@@ -29,7 +29,7 @@ function Say([string] $Kind, [string] $Name, [string] $Why = '') {
 
 # 1. Commons answers (any HTTP status counts: the dashboard wants a token)
 try {
-    $null = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 'http://127.0.0.1:4000/_commons/'
+    $null = Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 'http://127.0.0.1:4000/_commons/'   # 5 s was too short: PS 5.1's first request in a process can take longer
     Say PASS commons-up
 } catch {
     if ($_.Exception.Response) { Say PASS commons-up } else { Say FAIL commons-up "nothing on 127.0.0.1:4000 ($($_.Exception.Message))" }
