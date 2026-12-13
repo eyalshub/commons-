@@ -375,3 +375,34 @@ describe("XSS through the markdown renderer", () => {
     for (const n of nodes) expect(n.props.dangerouslySetInnerHTML).toBeUndefined();
   });
 });
+
+import { Chat, threadView } from "../ui/pages/chat.js";
+import { html } from "../ui/lib/view.js";
+
+describe("XSS through the chat", () => {
+  test("a user message and every reply field holding markup render only as text; message wrappers are dir auto", () => {
+    const img = "<img src=x onerror=alert(1)>";
+    const script = "<script>alert(1)</script>";
+    const route = { model: img, requested: "commons-auto", source: "router", tier: "cheap", family: "chat", rung: 1, decided_by: "model", reason: img, decision_id: "d", switched_from: null };
+    const done = { request_id: "r", conversation_id: "cv_1", served_model: img, usage: {}, cost_usd: 0.01, duration_ms: 10, fallback: null, error: { code: "x", message: img } };
+    const msgs: any[] = [
+      { id: "u1", role: "user", text: script },
+      { id: "a1", role: "assistant", reply: { status: "error", parts: [{ type: "reasoning", text: img }, { type: "text", text: img }, { type: "error", code: "x", message: img }], route, memory: null, done } },
+    ];
+    const tree = threadView(msgs);
+    expectTextOnly(tree, [script, img]);
+    const nodes = walk(tree);
+    const user = nodes.find((n) => String(n.props.class ?? "").includes("msg-user"))!;
+    expect(user.props.dir).toBe("auto");
+    expect(nodes.find((n) => String(n.props.class ?? "").includes("msg-reply"))!.props.dir).toBe("auto");
+    expect(texts(tree).filter((x) => x.text === img).length).toBeGreaterThanOrEqual(4); // reasoning, text, model, error
+    expect(nodes.find((n) => n.type === "a" && n.props.href === "#/conversations/cv_1")).toBeDefined();
+  });
+
+  test("the page renders in node (no DOM in the constructor) with a labelled composer", () => {
+    const nodes = walk(html`<${Chat} id=${null} state=${{}} tz="UTC" />`);
+    const box = nodes.find((n) => n.type === "textarea")!;
+    expect(box.props["aria-label"]).toBeTruthy();
+    expect(box.props.dir).toBe("auto");
+  });
+});

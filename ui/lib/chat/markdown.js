@@ -255,7 +255,7 @@ function parseInline(s, depth) {
 }
 
 /** The Copy button of a code block; says "Copied" for a moment after. @extends {Component<{ text: string }, { copied: boolean }>} */
-class Copy extends Component {
+export class Copy extends Component {
   /** @param {{ text: string }} props */
   constructor(props) {
     super(props);

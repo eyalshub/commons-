@@ -42,7 +42,7 @@ class Body extends Component {
     const items = this.items();
     const { at, query } = this.state;
     return html`<input type="text" class="input" role="combobox" aria-label=${t("palette.label")} aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-activedescendant=${items.length ? `palette-opt-${at}` : undefined} placeholder=${t("palette.placeholder")} value=${query} onInput=${this.onInput} onKeyDown=${this.onKey} />
-      <ul id="palette-list" class="menu palette-list" role="listbox" aria-label=${t("palette.results")}>${items.map((i, n) => html`<li key=${i.id} id=${`palette-opt-${n}`} role="option" aria-selected=${String(n === at)} onClick=${() => this.run(i)}><span>${i.label}</span> <span class="palette-hint">${i.hint}</span></li>`)}</ul>
+      <ul id="palette-list" class="menu palette-list" role="listbox" aria-label=${t("palette.results")}>${items.map((i, n) => html`<li key=${i.id} id=${`palette-opt-${n}`} role="option" aria-selected=${String(n === at)} onClick=${() => this.run(i)}><span dir=${i.action?.startsWith("model:") ? "ltr" : undefined}>${i.label}</span> <span class="palette-hint">${i.hint}</span></li>`)}</ul>
       ${items.length ? null : html`<p class="empty" role="status">${t("palette.empty")}</p>`}`;
   }
 }

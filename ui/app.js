@@ -89,15 +89,15 @@ class App extends Component {
     this.openPalette = () => {
       this.setState({ palette: true });
       if (this.modelsLoaded) return;
-      this.modelsLoaded = true; // lazily, once; on failure the palette lists New chat and the pages only
-      get("models").then((b) => this.setState({ models: [...new Set(["commons-auto", ...(b.catalog ?? []).map((/** @type {{ name: string }} */ m) => m.name)])] }), () => {});
+      this.modelsLoaded = true; // lazily, once; on failure the palette lists New chat and the pages only, and the next open tries again
+      get("models").then((b) => this.setState({ models: [...new Set(["commons-auto", ...(b.catalog ?? []).map((/** @type {{ name: string }} */ m) => m.name)])] }), () => { this.modelsLoaded = false; });
     };
     this.closePalette = () => this.setState({ palette: false });
     this.onModel = (/** @type {string} */ model) => {
       location.hash = link("chat", null, { model });
     };
     this.onPaletteKey = (/** @type {KeyboardEvent} */ e) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === "k" || e.code === "KeyK")) { // e.code: a Hebrew layout sends "ל" as the key
         e.preventDefault();
         this.openPalette();
       }

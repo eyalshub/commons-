@@ -1,7 +1,9 @@
 // @ts-check
 // Settings (§7.1): what is running? The config read-only (keys and tokens as present / absent only, §10.6), engine runs with version and config
-// hash, rows per table and their bytes on demand, storage growth with its projection and storage_warn_gb (§11.3), the dashboard API's p95.
+// hash, rows per table and their bytes on demand, storage growth with its projection and storage_warn_gb (§11.3), the dashboard API's p95;
+// first, the Commons App's `app` profile (GET app) with the snippet to paste (spec §10a; the chat's warning points here).
 import { html, Load, table, facts, whenCell } from "../lib/view.js";
+import { t } from "../lib/i18n.js";
 import { get } from "../lib/api.js";
 import { link } from "../lib/url.js";
 import { bytes, metricText, num } from "../lib/format.js";
@@ -9,6 +11,26 @@ import { jsonView } from "../lib/json-view.js";
 
 const cellNum = (/** @type {string} */ text) => ({ text, cls: "num" });
 const present = (/** @type {boolean} */ b) => (b ? "present" : "absent");
+
+/** The `app` profile for commons.yaml, under `clients:`. Kept equal to docs/modules/ui.md § App profile by a test. */
+export const APP_SNIPPET = `  app:                       # the Commons App chat; no token: it is only reachable from the dashboard session
+    mode: chat
+    project: personal        # the same value as clients.openwebui.project (personal when openwebui sets none), so its memories are shared
+    side_models: []          # Stage 2 titles; copy openwebui's list if you want the same side model
+    session_header: x-commons-chat-id
+    # limits: { daily_usd: 2, rpm: 30 }   # optional, its own budget
+`;
+
+/** The app profile's state as facts (never a token). @param {import("../lib/chat/view.js").AppState} s @returns {[string, string][]} */
+export const appProfileFacts = (s) => [
+  [t("settings.app.profile"), s.present ? t("settings.app.present") : t("settings.app.missing")],
+  [t("settings.app.project"), s.project],
+  [t("settings.app.owProject"), s.openwebui.present ? s.openwebui.project ?? "—" : "—"],
+  [t("settings.app.shared"), s.shared === null ? t("settings.app.noOw") : s.shared ? t("settings.app.yes") : t("settings.app.no")],
+];
+
+/** @param {import("../lib/chat/view.js").AppState} s */
+const appView = (s) => html`${facts(appProfileFacts(s))}<p class="muted">${t("settings.app.help")}</p><pre dir="ltr" class="snippet">${APP_SNIPPET}</pre>`;
 
 /** Providers with the presence of their key, never its text. @param {Record<string, any>} providers @returns {import("../lib/view.js").TableModel} */
 export const providerTable = (providers) => ({
@@ -68,5 +90,8 @@ export function view(d, sized, tz) {
 /** @param {import("../app.js").PageProps} p */
 export function Settings({ state, tz }) {
   const sized = state.sizes === "1";
-  return html`<h1>Settings</h1><${Load} load=${() => get("settings", { sizes: sized ? 1 : undefined })} view=${(/** @type {any} */ d) => view(d, sized, tz)} />`;
+  return html`<h1>Settings</h1>
+    <h2 id="app-profile">${t("settings.app.title")}</h2>
+    <${Load} load=${() => get("app")} view=${appView} />
+    <${Load} load=${() => get("settings", { sizes: sized ? 1 : undefined })} view=${(/** @type {any} */ d) => view(d, sized, tz)} />`;
 }

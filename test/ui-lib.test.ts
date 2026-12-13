@@ -1014,6 +1014,13 @@ describe("chat stream", () => {
     for (let i = 1; i < bytes.length; i++) expect(await collect(streamOf([bytes.slice(0, i), bytes.slice(i)]))).toEqual(whole);
   });
 
+  test.each(["", "\n"])("a final event without its blank line is yielded at every split (tail %j)", async (tail) => {
+    const bytes = enc.encode(`data: a\n\nevent: commons.done\ndata: {"x":1}${tail}`);
+    const want = [{ event: undefined, data: "a" }, { event: "commons.done", data: '{"x":1}' }];
+    expect(await collect(streamOf([bytes]))).toEqual(want);
+    for (let i = 1; i < bytes.length; i++) expect(await collect(streamOf([bytes.slice(0, i), bytes.slice(i)]))).toEqual(want);
+  });
+
   const seq = [
     { event: "commons.route", data: '{"model":"m"}' },
     { event: "commons.memory", data: '{"status":"ok","items":[]}' },
@@ -1036,6 +1043,8 @@ describe("chat stream", () => {
     expect(e.status).toBe("error");
     expect(e.parts).toEqual([{ type: "error", code: "x", message: "boom" }]);
     expect(reduceReply(emptyReply(), { event: "commons.done", data: '{"error":{"code":"x"}}' }).parts[0]).toMatchObject({ message: "x" });
+    expect(reduceReply(emptyReply(), { event: "commons.done", data: '{"error":"boom"}' }).parts).toEqual([{ type: "error", code: "error", message: "boom" }]);
+    expect(reduceReply(emptyReply(), { event: "commons.done", data: '{"error":{"message":"m"}}' }).parts[0]).toEqual({ type: "error", code: "error", message: "m" });
     const g = reduceReply(emptyReply(), { data: "not json" });
     expect(g).toEqual(emptyReply());
     const s = seq.slice(0, 3).reduce(reduceReply, emptyReply());
@@ -1054,7 +1063,83 @@ describe("chat stream", () => {
     f("fetch", async () => new Response('{"error":"nope"}', { status: 403, headers: { "content-type": "application/json" } }));
     await expect(postStream("chat", {}, new AbortController().signal)).rejects.toMatchObject({ status: 403, message: "nope" });
     f("fetch", async () => new Response("{}", { status: 401 }));
-    await expect(postStream("chat", {}, new AbortController().signal)).rejects.toMatchObject({ status: 401 });
+    await expect(postStream("chat", {}, new AbortController().signal)).rejects.toMatchObject({ status: 401, message: expect.stringContaining("commons dashboard") });
     vi.unstubAllGlobals();
+  });
+});
+
+import { appWarning, footerModel, newChatId, toMessages } from "../ui/lib/chat/view.js";
+import { APP_SNIPPET, appProfileFacts } from "../ui/pages/settings.js";
+
+describe("chat view", () => {
+  const done = { request_id: "r1", conversation_id: "cv_1", served_model: "gpt-x", usage: {}, cost_usd: 0.003, duration_ms: 1800, fallback: null, error: null };
+  const route = { model: "gpt-x", requested: "commons-auto", source: "router", tier: "cheap", family: "chat", rung: 1, decided_by: "model", reason: "short", decision_id: "d1", switched_from: null };
+  const memory = { status: "ok", items: [{ id: "m1", title: "a" }, { id: "m2", title: "b" }] };
+  const reply = (over: any) => ({ status: "done", parts: [], route: null, memory: null, done: null, ...over });
+
+  test("toMessages: stopped replies kept, error-only and empty replies left out, last is the user's", () => {
+    const msgs: any[] = [
+      { id: "1", role: "user", text: "q1" },
+      { id: "2", role: "assistant", reply: reply({ parts: [{ type: "reasoning", text: "r" }, { type: "text", text: "a" }, { type: "text", text: "1" }], done }) },
+      { id: "3", role: "user", text: "q2" },
+      { id: "4", role: "assistant", reply: reply({ status: "stopped", parts: [{ type: "text", text: "half" }] }) },
+      { id: "5", role: "user", text: "q3" },
+      { id: "6", role: "assistant", reply: reply({ status: "error", parts: [{ type: "error", code: "x", message: "boom" }] }) },
+      { id: "7", role: "user", text: "q4" },
+      { id: "8", role: "assistant", reply: reply({ status: "stopped", parts: [] }) },
+      { id: "9", role: "user", text: "q5" },
+    ];
+    expect(toMessages(msgs)).toEqual([
+      { role: "user", content: "q1" }, { role: "assistant", content: "a1" }, { role: "user", content: "q2" }, { role: "assistant", content: "half" },
+      { role: "user", content: "q3" }, { role: "user", content: "q4" }, { role: "user", content: "q5" },
+    ]);
+  });
+
+  test("footerModel: a full reply, a reply with no done, tier and fallback", () => {
+    expect(footerModel(reply({ route, memory, done }) as any)).toEqual({ items: ["gpt-x", "chat rung 1 · model", "$0.003", "2 memories", "1.8 s"], recordHref: "#/conversations/cv_1" });
+    const open = footerModel(reply({ status: "stopped", route, memory }) as any);
+    expect(open).toEqual({ items: ["gpt-x", "chat rung 1 · model", "2 memories"], recordHref: null });
+    expect(open.items.some((x) => x.includes("$"))).toBe(false);
+    const fb = footerModel(reply({ route: { model: "a", tier: "strong", family: null, rung: null, decided_by: "rule" }, memory: { status: "ok", items: [{ id: "m", title: "t" }] }, done: { ...done, served_model: "b", cost_usd: null, duration_ms: 250, fallback: { from: "a", to: "b", reason: "429" } } }) as any);
+    expect(fb.items).toEqual(["b", "strong · rule", "cost unknown", "1 memory", "0.3 s", "fell back from a"]);
+    expect(footerModel(reply({}) as any)).toEqual({ items: [], recordHref: null });
+  });
+
+  test("appWarning: missing, not shared, shared, no Open WebUI profile, not loaded", () => {
+    expect(appWarning({ present: false, project: "personal", openwebui: { present: true, project: "personal" }, shared: true })).toBe(t("chat.app_missing"));
+    expect(appWarning({ present: true, project: "work", openwebui: { present: true, project: "personal" }, shared: false })).toBe(t("chat.app_not_shared"));
+    expect(appWarning({ present: true, project: "personal", openwebui: { present: true, project: "personal" }, shared: true })).toBeNull();
+    expect(appWarning({ present: true, project: "personal", openwebui: { present: false, project: null }, shared: null })).toBeNull();
+    expect(appWarning(null)).toBeNull();
+    expect(EN["chat.app_missing"]).toBeDefined();
+    expect(EN["chat.app_not_shared"]).toBeDefined();
+  });
+
+  test("newChatId fits the engine's ChatBody chat_id", () => {
+    const a = newChatId();
+    expect(a).toMatch(/^tab_[A-Za-z0-9_-]{16}$/);
+    expect(a).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    expect(newChatId()).not.toBe(a);
+  });
+
+  test("appProfileFacts: shared, missing and not shared, no Open WebUI profile", () => {
+    const get = (f: [string, string][], k: string) => f.find(([key]) => key === k)?.[1];
+    const shared = appProfileFacts({ present: true, project: "personal", openwebui: { present: true, project: "personal" }, shared: true });
+    expect(shared.map(([k]) => k)).toEqual(["App profile", "Project", "Open WebUI project", "Memories shared with Open WebUI"]);
+    expect(shared.map(([, v]) => v)).toEqual(["present", "personal", "personal", "yes"]);
+    const missing = appProfileFacts({ present: false, project: "personal", openwebui: { present: true, project: "work" }, shared: false });
+    expect(get(missing, "App profile")).toBe("missing");
+    expect(get(missing, "Memories shared with Open WebUI")).toBe("no");
+    const none = appProfileFacts({ present: true, project: "personal", openwebui: { present: false, project: null }, shared: null });
+    expect(get(none, "Open WebUI project")).toBe("—");
+    expect(get(none, "Memories shared with Open WebUI")).toBe("no Open WebUI profile");
+  });
+
+  test("the App profile snippet in docs/modules/ui.md is the one Settings shows", () => {
+    const doc = readFileSync(join(import.meta.dirname, "..", "docs", "modules", "ui.md"), "utf8");
+    const at = doc.search(/^#+ App profile$/m);
+    expect(at).toBeGreaterThan(0);
+    expect(doc.slice(at)).toContain("```yaml\n" + APP_SNIPPET + "```");
+    expect(APP_SNIPPET.startsWith("  app:")).toBe(true);
   });
 });

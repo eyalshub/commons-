@@ -24,8 +24,10 @@ export function reduceReply(r, ev) {
   if (ev.event === "commons.memory") return { ...r, memory: d };
   if (ev.event === "commons.done") {
     if (!d.error) return { ...r, done: d, status: "done" };
-    const message = String(d.error.message ?? d.error.code);
-    return { ...r, done: d, status: "error", parts: [...r.parts, { type: "error", code: String(d.error.code), message }] };
+    const e = d.error; // an object { code?, message? } or a bare string
+    const code = String((typeof e === "object" ? e.code : null) ?? "error");
+    const message = typeof e === "string" ? e : String(e.message ?? e.code ?? "error");
+    return { ...r, done: d, status: "error", parts: [...r.parts, { type: "error", code, message }] };
   }
   if (ev.event) return r;
   const delta = d.choices?.[0]?.delta;
