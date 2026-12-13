@@ -4,6 +4,8 @@ import { describe, expect, test } from "vitest";
 import { dayBuckets, dayRange, localDay, localMidnight, metricText, money, when } from "../ui/lib/format.js";
 import { readState, route, writeState } from "../ui/lib/url.js";
 import { nextTheme, THEMES } from "../ui/lib/theme.js";
+import { EN, t } from "../ui/lib/i18n.js";
+import { PAGE_TITLES, SECTIONS, sidebarModel } from "../ui/lib/nav.js";
 import { bar, line, scale, sparkline, stackedBar } from "../ui/lib/chart.js";
 import { textOf, walk } from "./helpers/vnodes.ts";
 
@@ -65,7 +67,7 @@ describe("url state", () => {
   });
 
   test("route: page, id and state from the hash", () => {
-    expect(route("")).toEqual({ page: "overview", id: null, state: {} });
+    expect(route("")).toEqual({ page: "chat", id: null, state: {} });
     expect(route("#/conversations?client=librechat")).toEqual({ page: "conversations", id: null, state: { client: "librechat" } });
     expect(route("#/conversations/cv%2F1?cursor=x")).toEqual({ page: "conversations", id: "cv/1", state: { cursor: "x" } });
   });
@@ -811,5 +813,42 @@ describe("design system", () => {
       expect(names(dark).has(n), `dark ${n}`).toBe(true);
       expect(names(media).has(n), `media ${n}`).toBe(true);
     }
+  });
+});
+
+describe("string table", () => {
+  test("t fills placeholders and returns a missing key as itself", () => {
+    expect(t("app.notFoundBody", { page: "x" })).toBe('No page "x". Pick one on the left.');
+    expect(t("no.such.key")).toBe("no.such.key");
+    expect(t("theme.button", { theme: "Dark" })).toBe("Theme: Dark");
+  });
+
+  test("every t() key used in ui/ exists in EN", () => {
+    const walkJs = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n);
+      return n === "vendor" ? [] : statSync(p).isDirectory() ? walkJs(p) : p.endsWith(".js") ? [p] : [];
+    });
+    const keys = new Set<string>();
+    for (const f of walkJs(join(import.meta.dirname, "..", "ui"))) for (const m of readFileSync(f, "utf8").matchAll(/\bt\(\s*["'`]([^"'`]+)["'`]/g)) keys.add(m[1]!);
+    expect(keys.size).toBeGreaterThan(5);
+    for (const k of keys) expect(EN[k], k).toBeDefined();
+    for (const k of [...SECTIONS.map((s) => s.label), ...Object.values(PAGE_TITLES)]) expect(EN[k], k).toBeDefined();
+  });
+});
+
+describe("sidebar", () => {
+  test("sidebar holds each of the 13 pages once", () => {
+    const pages = SECTIONS.flatMap((s) => s.pages);
+    expect(new Set(pages).size).toBe(pages.length);
+    expect([...pages].sort()).toEqual(["overview", "inbox", "conversations", "memories", "reflection", "cost", "routing", "models", "errors", "tools", "compare", "annotations", "settings"].sort());
+  });
+
+  test("sidebarModel marks the current page and chat", () => {
+    expect(sidebarModel("chat").chat).toEqual({ href: "#/chat", current: true });
+    const m = sidebarModel("memories");
+    expect(m.chat.current).toBe(false);
+    const items = m.sections.flatMap((s) => s.items);
+    expect(items.filter((i) => i.current).map((i) => i.key)).toEqual(["memories"]);
+    expect(items.find((i) => i.key === "annotations")!.label).toBe("Annotations & eval");
   });
 });

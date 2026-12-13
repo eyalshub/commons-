@@ -21,7 +21,7 @@ export function writeState(state) {
 export function route(hash) {
   const [path = "", search = ""] = hash.replace(/^#\/?/, "").split("?", 2);
   const [page, id] = path.split("/", 2);
-  return { page: page || "overview", id: id ? decodeURIComponent(id) : null, state: readState(search) };
+  return { page: page || "chat", id: id ? decodeURIComponent(id) : null, state: readState(search) };
 }
 
 /** The hash of a page. @param {string} page @param {string | null} [id] @param {Record<string, string | null | undefined>} [state] */

@@ -1,10 +1,14 @@
 // @ts-check
-// The dashboard shell: left navigation, hash routes, keyboard (`/`, j/k), the browser's time zone, the memory pipeline alert banner. Pages live in ui/pages/.
+// The app shell: left navigation (Chat, then the Commons sections; a drawer on narrow screens), theme button, hash routes, keyboard (`/`, j/k), the browser's time zone, the memory pipeline alert banner. Pages live in ui/pages/.
 import { Component, render } from "./vendor/preact.module.js";
 import { html } from "./lib/view.js";
 import { link, route } from "./lib/url.js";
 import { browserTz } from "./lib/format.js";
 import { get } from "./lib/api.js";
+import { t } from "./lib/i18n.js";
+import { sidebarModel } from "./lib/nav.js";
+import { applyTheme, nextTheme, savedTheme } from "./lib/theme.js";
+import { Chat } from "./pages/chat.js";
 import { Overview } from "./pages/overview.js";
 import { Inbox } from "./pages/inbox.js";
 import { Conversations } from "./pages/conversations.js";
@@ -25,22 +29,25 @@ import { Settings } from "./pages/settings.js";
 
 /** @type {{ key: string, title: string, view: (p: PageProps) => any }[]} */
 export const PAGES = [
-  { key: "overview", title: "Overview", view: Overview },
-  { key: "inbox", title: "Inbox", view: Inbox },
-  { key: "conversations", title: "Conversations", view: (p) => (p.id === null ? html`<${Conversations} ...${p} />` : html`<${Conversation} id=${p.id} tz=${p.tz} />`) },
-  { key: "memories", title: "Memory", view: (p) => (p.id === null ? html`<${Memories} ...${p} />` : html`<${Memory} ...${p} id=${p.id} />`) },
-  { key: "reflection", title: "Reflection", view: Reflection },
-  { key: "cost", title: "Cost", view: Cost },
-  { key: "routing", title: "Routing", view: Routing },
-  { key: "models", title: "Models", view: Models },
-  { key: "errors", title: "Errors", view: Errors },
-  { key: "tools", title: "Tools", view: Tools },
-  { key: "compare", title: "Compare", view: Compare },
-  { key: "annotations", title: "Annotations & eval", view: Annotations },
-  { key: "settings", title: "Settings", view: Settings },
+  { key: "chat", title: t("page.chat"), view: (p) => html`<${Chat} ...${p} />` },
+  { key: "overview", title: t("page.overview"), view: Overview },
+  { key: "inbox", title: t("page.inbox"), view: Inbox },
+  { key: "conversations", title: t("page.conversations"), view: (p) => (p.id === null ? html`<${Conversations} ...${p} />` : html`<${Conversation} id=${p.id} tz=${p.tz} />`) },
+  { key: "memories", title: t("page.memories"), view: (p) => (p.id === null ? html`<${Memories} ...${p} />` : html`<${Memory} ...${p} id=${p.id} />`) },
+  { key: "reflection", title: t("page.reflection"), view: Reflection },
+  { key: "cost", title: t("page.cost"), view: Cost },
+  { key: "routing", title: t("page.routing"), view: Routing },
+  { key: "models", title: t("page.models"), view: Models },
+  { key: "errors", title: t("page.errors"), view: Errors },
+  { key: "tools", title: t("page.tools"), view: Tools },
+  { key: "compare", title: t("page.compare"), view: Compare },
+  { key: "annotations", title: t("page.annotations"), view: Annotations },
+  { key: "settings", title: t("page.settings"), view: Settings },
 ];
 
 const tz = browserTz();
+applyTheme(savedTheme()); // before render; the CSP forbids an inline script in index.html
+const THEME_NAMES = { system: t("theme.system"), light: t("theme.light"), dark: t("theme.dark") };
 
 /** @typedef {{ code: string, message: string }} SensorAlert */
 
@@ -51,47 +58,78 @@ const tz = browserTz();
 export function alertBanner(alerts) {
   if (!alerts.length) return null;
   return html`<div class="alert-banner" role="status">
-    <strong>Memory pipeline</strong>
-    <ul>${alerts.map((a) => html`<li key=${a.code}>${a.message} <a href=${link("overview")}>See Overview</a></li>`)}</ul>
+    <strong>${t("alert.title")}</strong>
+    <ul>${alerts.map((a) => html`<li key=${a.code}>${a.message} <a href=${link("overview")}>${t("alert.see")}</a></li>`)}</ul>
   </div>`;
 }
 
-/** @extends {Component<{}, { hash: string, alerts: SensorAlert[] }>} */
+/** @extends {Component<{}, { hash: string, alerts: SensorAlert[], collapsed: boolean, open: boolean, theme: string }>} */
 class App extends Component {
   constructor() {
     super();
-    this.state = { hash: location.hash, alerts: [] };
+    this.state = { hash: location.hash, alerts: [], collapsed: false, open: false, theme: savedTheme() };
     // fetched on load and on every route change; a failed fetch keeps the last answer (the page shows its own error)
     this.loadAlerts = () => {
       get("sensors").then((b) => this.setState({ alerts: b.alerts ?? [] }), () => {});
     };
     this.onHash = () => {
-      this.setState({ hash: location.hash });
+      this.setState({ hash: location.hash, open: false });
       this.loadAlerts();
       document.getElementById("main")?.focus({ preventScroll: true });
       scrollTo(0, 0);
+    };
+    this.onEsc = (/** @type {KeyboardEvent} */ e) => {
+      if (e.key === "Escape" && this.state.open) {
+        this.setState({ open: false });
+        document.getElementById("nav-toggle")?.focus();
+      }
+    };
+    this.toggleCollapsed = () => this.setState({ collapsed: !this.state.collapsed });
+    this.toggleOpen = () => this.setState({ open: !this.state.open });
+    this.cycleTheme = () => {
+      const theme = nextTheme(this.state.theme);
+      applyTheme(theme);
+      this.setState({ theme });
     };
   }
   componentDidMount() {
     this.loadAlerts();
     addEventListener("hashchange", this.onHash);
     addEventListener("keydown", onKey);
+    addEventListener("keydown", this.onEsc);
   }
   componentWillUnmount() {
     removeEventListener("hashchange", this.onHash);
     removeEventListener("keydown", onKey);
+    removeEventListener("keydown", this.onEsc);
   }
   render() {
     const r = route(this.state.hash);
     const page = PAGES.find((p) => p.key === r.page);
-    document.title = `${page?.title ?? "Not found"} · Commons`;
-    return html`<a class="skip" href="#main" onClick=${skip}>Skip to content</a>
-      <nav class="nav" aria-label="Pages">
-        <p class="brand">Commons</p>
-        <ul>${PAGES.map((p) => html`<li><a href=${link(p.key)} aria-current=${p.key === r.page ? "page" : undefined}>${p.title}</a></li>`)}</ul>
-        <p class="tz" title="Times and days are shown in this zone">${tz}</p>
+    document.title = `${page?.title ?? t("app.notFound")} · ${t("app.brand")}`;
+    const { collapsed, open, theme } = this.state;
+    const side = sidebarModel(r.page);
+    const cur = (/** @type {boolean} */ c) => (c ? "page" : undefined);
+    return html`<a class="skip" href="#main" onClick=${skip}>${t("app.skip")}</a>
+      <div class="topbar">
+        <button type="button" id="nav-toggle" class="btn btn-icon btn-ghost" aria-expanded=${String(open)} aria-controls="nav" aria-label=${t("nav.menu")} onClick=${this.toggleOpen}>☰</button>
+        <span class="brand">${t("app.brand")}</span>
+      </div>
+      ${open ? html`<div class="scrim" onClick=${this.toggleOpen}></div>` : null}
+      <nav id="nav" class=${`nav${collapsed ? " collapsed" : ""}${open ? " open" : ""}`} aria-label=${t("nav.label")}>
+        <div class="nav-head">
+          <p class="brand">${t("app.brand")}</p>
+          <button type="button" class="btn btn-icon btn-ghost nav-collapse" aria-expanded=${String(!collapsed)} aria-controls="nav-body" aria-label=${collapsed ? t("nav.expand") : t("nav.collapse")} onClick=${this.toggleCollapsed}>${collapsed ? "»" : "«"}</button>
+        </div>
+        <div id="nav-body" class="nav-body">
+          <a class="btn btn-primary new-chat" href=${link("chat", null, { new: "1" })}>${t("nav.newChat")}</a>
+          <ul class="chat-link"><li><a href=${side.chat.href} aria-current=${cur(side.chat.current)}>${t("nav.chat")}</a></li></ul>
+          ${side.sections.map((s) => html`<section key=${s.id}><h2 class="nav-h">${s.label}</h2><ul>${s.items.map((i) => html`<li key=${i.key}><a href=${i.href} aria-current=${cur(i.current)}>${i.label}</a></li>`)}</ul></section>`)}
+          <p class="tz" title=${t("nav.tz")}>${tz}</p>
+          <button type="button" class="btn btn-ghost theme-btn" onClick=${this.cycleTheme}>${t("theme.button", { theme: THEME_NAMES[/** @type {keyof typeof THEME_NAMES} */ (theme)] ?? theme })}</button>
+        </div>
       </nav>
-      <main id="main" tabindex="-1">${alertBanner(this.state.alerts)}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>Not found</h1><p class="empty">No page "${r.page}". Pick one on the left.</p>`}</main>`;
+      <main id="main" tabindex="-1">${alertBanner(this.state.alerts)}${page ? html`<${page.view} key=${this.state.hash} id=${r.id} state=${r.state} tz=${tz} />` : html`<h1>${t("app.notFound")}</h1><p class="empty">${t("app.notFoundBody", { page: r.page })}</p>`}</main>`;
   }
 }
 

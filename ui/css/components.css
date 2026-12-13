@@ -8,7 +8,7 @@
 .btn-ghost:hover { background: var(--c-panel); border-color: transparent; }
 .btn-icon { padding: var(--sp-1); inline-size: 2rem; block-size: 2rem; }
 
-.input, .textarea, .select { font: inherit; color: var(--c-fg); background: var(--c-bg); border: 1px solid var(--c-line); border-radius: var(--r-1); padding: var(--sp-1) var(--sp-2); inline-size: 100%; }
+.input, .textarea, .select { font: inherit; color: var(--c-fg); background: var(--c-bg); border: 1px solid var(--c-line-strong); border-radius: var(--r-1); padding: var(--sp-1) var(--sp-2); inline-size: 100%; }
 .input:hover, .textarea:hover, .select:hover { border-color: var(--c-muted); }
 .textarea { min-block-size: 4rem; resize: vertical; }
 
@@ -41,4 +41,4 @@
 @keyframes skeleton { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 
-.empty { color: var(--c-muted); padding: var(--sp-5) var(--sp-4); }
+.empty { color: var(--c-muted); font-style: italic; padding: var(--sp-5) var(--sp-4); }

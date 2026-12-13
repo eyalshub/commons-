@@ -1,8 +1,8 @@
-/* Design tokens. Colours as --c-*: every text pair is WCAG AA (4.5:1 or more), chart marks 3:1.
+/* Design tokens. Colours as --c-*: --c-line is for rules, --c-line-strong (3:1) for form controls; every text pair is WCAG AA (4.5:1 or more), chart marks 3:1.
    The theme: the OS by default, or data-theme="light"|"dark" on <html> (ui/lib/theme.js). */
 :root {
   color-scheme: light dark;
-  --c-bg: #ffffff; --c-panel: #f4f6f8; --c-raised: #ffffff; --c-fg: #1b1d21; --c-muted: #50565e; --c-line: #c9ced4;
+  --c-bg: #ffffff; --c-panel: #f4f6f8; --c-raised: #ffffff; --c-fg: #1b1d21; --c-muted: #50565e; --c-line: #c9ced4; --c-line-strong: #7a828b;
   --c-link: #0b57b8; --c-focus: #0b57b8; --c-accent: #0b57b8; --c-accent-hover: #094591; --c-on-accent: #ffffff;
   --c-inv-bg: #1b1d21; --c-inv-fg: #f4f6f8; --c-scrim: rgb(20 23 27 / 0.5);
   --c-warn-bg: #fff3dc; --c-warn-fg: #6b3d00; --c-err-bg: #fde8e8; --c-err-fg: #8c1d18; --c-ok-bg: #e3f4e8; --c-ok-fg: #1f6b33;
@@ -25,7 +25,7 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --c-bg: #14171b; --c-panel: #1d2126; --c-raised: #242a30; --c-fg: #e6e8eb; --c-muted: #a9b0b8; --c-line: #3a4048;
+  --c-bg: #14171b; --c-panel: #1d2126; --c-raised: #242a30; --c-fg: #e6e8eb; --c-muted: #a9b0b8; --c-line: #3a4048; --c-line-strong: #6b737c;
   --c-link: #8cb8ff; --c-focus: #8cb8ff; --c-accent: #8cb8ff; --c-accent-hover: #b0cfff; --c-on-accent: #14171b;
   --c-inv-bg: #e6e8eb; --c-inv-fg: #14171b; --c-scrim: rgb(0 0 0 / 0.6);
   --c-warn-bg: #3a2a0c; --c-warn-fg: #ffd38a; --c-err-bg: #3d1614; --c-err-fg: #ffb4ab; --c-ok-bg: #12301b; --c-ok-fg: #8fd99f;
@@ -34,7 +34,7 @@
 :root[data-theme="light"] { color-scheme: light; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --c-bg: #14171b; --c-panel: #1d2126; --c-raised: #242a30; --c-fg: #e6e8eb; --c-muted: #a9b0b8; --c-line: #3a4048;
+    --c-bg: #14171b; --c-panel: #1d2126; --c-raised: #242a30; --c-fg: #e6e8eb; --c-muted: #a9b0b8; --c-line: #3a4048; --c-line-strong: #6b737c;
     --c-link: #8cb8ff; --c-focus: #8cb8ff; --c-accent: #8cb8ff; --c-accent-hover: #b0cfff; --c-on-accent: #14171b;
     --c-inv-bg: #e6e8eb; --c-inv-fg: #14171b; --c-scrim: rgb(0 0 0 / 0.6);
     --c-warn-bg: #3a2a0c; --c-warn-fg: #ffd38a; --c-err-bg: #3d1614; --c-err-fg: #ffb4ab; --c-ok-bg: #12301b; --c-ok-fg: #8fd99f;
