@@ -1,10 +1,12 @@
 import { test, expect, afterEach } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
+import { createServer, request } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { readRoutes } from "../src/dashboard/api.ts";
+import { createDashboard } from "../src/dashboard/http.ts";
 import { buildBaseline, writeBaseline } from "../src/baseline.ts";
 import { checkSpend, spentToday } from "../src/dashboard/spend.ts";
 import { startCommons } from "./helpers/mock-upstream.ts";
@@ -84,7 +86,7 @@ test("no cookie → 401; one-time token sets the cookie once, a second use fails
   expect(first.status).toBe(303);
   expect(first.headers.location).toBe("/_commons/");
   const setCookie = String(first.headers["set-cookie"]);
-  expect(setCookie).toMatch(/^commons_session=[\w-]+; HttpOnly; SameSite=Strict; Path=\/_commons$/);
+  expect(setCookie).toMatch(/^commons_session=[\w-]+; HttpOnly; SameSite=Strict; Path=\/_commons; Max-Age=2592000$/);
   const second = await call(c.port, `/_commons/?t=${token}`);
   expect(second.status).toBe(401);
   expect(second.headers["set-cookie"]).toBeUndefined();
@@ -98,6 +100,36 @@ test("no cookie → 401; one-time token sets the cookie once, a second use fails
   const a = c.dashboard!.oneTimeToken();
   c.dashboard!.oneTimeToken();
   expect((await call(c.port, `/_commons/?t=${a}`)).status).toBe(401);
+});
+
+/** A fresh dashboard on the first one's data_dir, as after a serve restart. */
+async function restarted(c: Awaited<ReturnType<typeof start>>) {
+  const server = createServer();
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as AddressInfo).port;
+  const d = createDashboard({ config: c.config, catalog: undefined, db: c.db, store: c.store, memory: c.memories, event: () => {}, port, uiDir: "", runId: c.run.id } as never);
+  server.on("request", (req, res) => void d.handle(req, res));
+  open.push({ close: () => new Promise<void>((r) => (server.closeAllConnections(), server.close(() => r()))) });
+  return port;
+}
+
+test("a session survives a new dashboard on the same data_dir; an expired one does not", async () => {
+  const c = await start();
+  const cookie = await login(c);
+  const get = (port: number) => call(port, "/_commons/api/v1/settings", { headers: { cookie } });
+  expect((await get(await restarted(c))).status).toBe(200);
+  const file = join(c.config.data_dir, "dashboard.sessions.json");
+  const sessions = JSON.parse(readFileSync(file, "utf8")) as Record<string, number>;
+  writeFileSync(file, JSON.stringify(Object.fromEntries(Object.keys(sessions).map((k) => [k, Date.now() - 1]))));
+  expect((await get(await restarted(c))).status).toBe(401);
+  writeFileSync(file, "{not json");
+  expect((await get(await restarted(c))).status).toBe(401); // unreadable: no sessions, no crash
+});
+
+test("the sessions file never holds the raw cookie value", async () => {
+  const c = await start();
+  const cookie = await login(c);
+  expect(readFileSync(join(c.config.data_dir, "dashboard.sessions.json"), "utf8")).not.toContain(cookie.split("=")[1]!);
 });
 
 test("POST without application/json or with another Origin → 403; GET routes never change the db (row counts before and after)", async () => {

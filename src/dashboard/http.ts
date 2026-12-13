@@ -24,6 +24,7 @@ export type Dashboard = { handle(req: IncomingMessage, res: ServerResponse): Pro
 const PREFIX = "/_commons";
 const API = `${PREFIX}/api/v1`;
 const COOKIE = "commons_session";
+const SESSION_MS = 30 * 24 * 3600 * 1000;
 const BODY_LIMIT = 1024 * 1024;
 const BUDGET_MS = 150;
 const OVERVIEW_BUDGET_MS = 300;
@@ -76,11 +77,30 @@ export function readJson(req: IncomingMessage, limit = BODY_LIMIT): Promise<unkn
 
 /**
  * The dashboard under /_commons/ on the loopback listener (§10): Host pinned to 127.0.0.1:<port> or localhost:<port>, a one-time token
- * exchanged for an in-memory session cookie, POST only as JSON from the dashboard's own origin, security headers on every response.
+ * exchanged for a session cookie (30 days, kept as hashes in data_dir/dashboard.sessions.json), POST only as JSON from the dashboard's own origin, security headers on every response.
  */
 export function createDashboard(deps: DashboardDeps): Dashboard {
   const hosts = new Set([`127.0.0.1:${deps.port}`, `localhost:${deps.port}`]);
-  const sessions = new Set<string>();
+  const sessionFile = join(resolve(deps.config.data_dir), "dashboard.sessions.json");
+  /** sha256 hex of a session id → expiry (epoch ms); a missing, unreadable or malformed file means no sessions. */
+  const sessions = new Map<string, number>();
+  const prune = () => { for (const [k, exp] of sessions) if (!(exp > Date.now())) sessions.delete(k); };
+  try {
+    const stored = JSON.parse(readFileSync(sessionFile, "utf8")) as Record<string, unknown>;
+    for (const [k, exp] of Object.entries(stored)) if (typeof exp === "number") sessions.set(k, exp);
+    prune();
+  } catch {
+    sessions.clear();
+  }
+  const saveSessions = () => {
+    prune();
+    try {
+      writeFileSync(sessionFile, JSON.stringify(Object.fromEntries(sessions)), { mode: 0o600 });
+      chmodSync(sessionFile, 0o600);
+    } catch {
+      // the session stays valid in memory until the next restart
+    }
+  };
   const routes = compile([...readRoutes(deps), ...writeRoutes(deps)]);
   let token: Buffer | null = null; // sha256 of the one valid token
   const tokenFile = join(resolve(deps.config.data_dir), "dashboard.token");
@@ -110,7 +130,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
   const hasSession = (req: IncomingMessage) =>
     (req.headers.cookie ?? "").split(";").some((c) => {
       const [k, v] = c.trim().split("=");
-      return k === COOKIE && !!v && sessions.has(v);
+      return k === COOKIE && !!v && (sessions.get(digest(v).toString("hex")) ?? 0) > Date.now();
     });
 
   async function api(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams): Promise<void> {
@@ -209,9 +229,10 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
         return true;
       }
       const id = randomBytes(24).toString("base64url");
-      sessions.add(id);
+      sessions.set(digest(id).toString("hex"), Date.now() + SESSION_MS);
+      saveSessions();
       oneTimeToken(); // used once: the file now holds the next one
-      send(res, 303, { location: `${PREFIX}/`, "set-cookie": `${COOKIE}=${id}; HttpOnly; SameSite=Strict; Path=${PREFIX}` });
+      send(res, 303, { location: `${PREFIX}/`, "set-cookie": `${COOKIE}=${id}; HttpOnly; SameSite=Strict; Path=${PREFIX}; Max-Age=${SESSION_MS / 1000}` });
       return true;
     }
     staticFile(res, path);
