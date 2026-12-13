@@ -626,3 +626,13 @@ test("GET /sensors returns today and alerts", async () => {
   expect(body.alerts).toEqual([{ code: "sensor.no_turns", message: expect.any(String) }]);
   expect(Object.keys(body.today).sort()).toEqual(["candidates_admitted", "candidates_extracted", "embed_success_rate", "reflections_run", "turns_detected"]);
 });
+
+test("GET app returns the app profile state, never a token", async () => {
+  const c = await start({ seeded: false });
+  expect((await c.api("/app")).body).toEqual({ present: false, project: "personal", openwebui: { present: false, project: null }, shared: null });
+  c.config.clients = { app: { mode: "chat", project: "home", side_models: [] }, openwebui: { token: "ow-token-0123456789", mode: "chat", project: "home", side_models: [] } };
+  const r = await c.api("/app");
+  expect(r.status).toBe(200);
+  expect(r.body).toEqual({ present: true, project: "home", openwebui: { present: true, project: "home" }, shared: true });
+  expect(r.text).not.toContain("ow-token");
+});

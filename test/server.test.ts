@@ -1,6 +1,7 @@
 import { test, expect, beforeEach, afterEach, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { PROVIDER_KEYS, startCommons, type MockOptions } from "./helpers/mock-upstream.ts";
@@ -1413,4 +1414,79 @@ test("guardToolContext explains a client-side cut (tool_choice none or empty too
   // no tool round yet, or tools still on: the result stays as it was
   expect(last(guardToolContext(turn(0, { tools: [], tool_choice: "none" }), "openai", 4000, 16))).toBe("go");
   expect(last(guardToolContext(turn(3, { tools: [{}] }), "openai", 4000, 16))).toBe("r");
+});
+
+// --- app chat (Commons App G1): POST /_commons/api/v1/chat runs this pipeline in-process -----------------
+
+const OPENAI_LOOP = readFileSync("fixtures/openai-loop.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l) as FixtureLine);
+/** Commons with the dashboard mounted (as serve does) and a dashboard session; `chat(body)` posts to the app chat route as the page would. */
+async function startApp(opts: Parameters<typeof startCommons>[1] = {}) {
+  await c.close();
+  c = await startCommons(OPENAI_LOOP, { uiDir: mkdtempSync(join(tmpdir(), "commons-ui-")), ...opts });
+  const login = await fetch(`${c.base}/_commons/?t=${c.dashboard!.oneTimeToken()}`, { redirect: "manual" });
+  const cookie = String(login.headers.get("set-cookie")).split(";")[0]!;
+  const origin = `http://127.0.0.1:${c.port}`;
+  return (b: Obj, signal?: AbortSignal) =>
+    fetch(`${c.base}/_commons/api/v1/chat`, { method: "POST", headers: { "content-type": "application/json", cookie, origin }, body: JSON.stringify(b), signal });
+}
+const APP_BODY = { chat_id: "tab_abc12345", model: "gpt-5-codex", messages: [{ role: "user", content: "hi" }] };
+
+test("app chat: an OpenAI stream passes through /_commons/api/v1/chat and is recorded under profile app", async () => {
+  const chat = await startApp();
+  const res = await chat(APP_BODY);
+  expect(res.status).toBe(200);
+  expect(res.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
+  expect(res.headers.get("cache-control")).toBe("no-store");
+  expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  const text = await res.text();
+  const up = c.mock.calls[0]! as Obj;
+  expect(text).toBe(up.response); // the provider's data: frames, in order, unchanged
+  expect(text).toMatch(/^data: /);
+  expect(up.body).toMatchObject({ model: "gpt-5-codex", stream: true, messages: [{ role: "user", content: "hi" }] });
+  // the page's cookie, origin and host never reach the provider; its authorization is the provider key
+  expect(up.headers.cookie).toBeUndefined();
+  expect(up.headers.origin).toBeUndefined();
+  expect(up.headers.authorization).toBe(`Bearer ${PROVIDER_KEYS.openai}`);
+  expect(JSON.stringify(up.headers)).not.toContain("commons_session");
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  expect(rows()[0]).toMatchObject({ conversation_id: conversationIdOf("tab_abc12345"), stream: 1, error_json: null });
+  expect(meta(c.db)[0]).toMatchObject({ profile: "app", identity_source: "chat_header" });
+});
+
+test("app chat: a spend-cap refusal comes back as JSON, before any SSE", async () => {
+  const chat = await startApp();
+  c.config.spend = { warn_usd: null, hard_usd: 1 };
+  c.db.prepare("insert into conversations(id, conversation_key, client, first_at, last_at) values ('cv_paid', 'k', 'other', '2026-01-01', '2026-01-01')").run();
+  c.db.prepare(`insert into requests(id, conversation_id, seq, at, endpoint, origin, requested_model, served_model, served_provider, stream, cost_usd, duration_ms)
+    values ('req_paid', 'cv_paid', 1, ?, 'messages', 'client', 'm', 'm', 'p', 0, 2, 1)`).run(new Date().toISOString());
+  const res = await chat(APP_BODY);
+  expect(res.status).toBe(403); // the gateway's spend_cap status (the brief said 429; the pipeline's own refusal is 403)
+  expect(res.headers.get("content-type")).toBe("application/json");
+  expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(((await res.json()) as Obj).error).toMatchObject({ code: "spend_cap", message: expect.stringMatching(/spend\.hard_usd: \$2\.0000 spent today/) });
+  expect(c.mock.calls).toHaveLength(0);
+});
+
+test("app chat: closing the response aborts upstream; the row is client.aborted", async () => {
+  const chat = await startApp({ hold: () => new Promise(() => {}) });
+  const ac = new AbortController();
+  const res = await chat(APP_BODY, ac.signal);
+  expect(res.status).toBe(200);
+  const first = await res.body!.getReader().read();
+  expect(first.done).toBe(false);
+  ac.abort();
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  expect(JSON.parse(rows()[0]!.error_json)).toEqual({ code: "client.aborted", owner: "client", retry: "never" });
+  expect(meta(c.db)[0]).toMatchObject({ profile: "app" });
+  await vi.waitFor(() => expect(c.mock.calls[0]!.aborted).toBe(true));
+});
+
+test("a /v1 request can never select the app profile", async () => {
+  await c.close();
+  c = await startCommons(OPENAI_LOOP, { clients: { app: { mode: "chat", project: "personal", side_models: [] }, claude: { token: "cc-token-0003", mode: "agent", side_models: [] } }, requireToken: true });
+  const openai = JSON.stringify({ model: "gpt-5-codex", messages: [{ role: "user", content: "hi" }] });
+  for (const auth of [{}, { authorization: "Bearer " }, { authorization: "Bearer undefined" }, { "x-api-key": "" }] as Record<string, string>[])
+    expect((await post("/v1/chat/completions", openai, { ...JSON_HDR, ...auth })).status).toBe(401);
+  expect(c.mock.calls).toHaveLength(0);
+  expect(rows()).toHaveLength(0);
 });

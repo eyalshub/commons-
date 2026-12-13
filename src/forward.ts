@@ -41,7 +41,7 @@ export type Captured = {
   droppedFields: string[]; // what translation dropped, both directions (toOpenAIRequest, toAnthropicMessage, anthropicStream)
 };
 
-type Sink = { writeHead(status: number, headers: Record<string, string>): void; write(chunk: Uint8Array): void; end(): void };
+export type Sink = { writeHead(status: number, headers: Record<string, string>): void; write(chunk: Uint8Array): void; end(): void };
 type Obj = Record<string, any>;
 
 const num = (v: unknown): number | null => (typeof v === "number" ? v : null);

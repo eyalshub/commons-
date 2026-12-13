@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Config } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
-import { matchProfile, ownSecrets } from "../src/profiles.ts";
+import { APP_SESSION_HEADER, appProfile, appProfileState, matchProfile, ownSecrets } from "../src/profiles.ts";
 import { RecordStore } from "../src/record.ts";
 
 const config = {
@@ -47,4 +47,32 @@ test("profile tokens are masked in stored bodies (ownSecrets)", () => {
   expect(row.request_json).not.toContain("lc-token-0001");
   expect(row.request_json).not.toContain("ow-token-0002");
   expect(row.request_json).toContain("my key is *** and ***");
+});
+
+const withClients = (clients: Record<string, unknown>) => ({ ...config, clients }) as unknown as Config;
+
+test("appProfile: built-in when absent; session_header defaulted; appProfileState shared true / false / null", () => {
+  expect(APP_SESSION_HEADER).toBe("x-commons-chat-id");
+  expect(appProfile(withClients({}))).toEqual({ name: "app", profile: { mode: "chat", project: "personal", side_models: [], session_header: "x-commons-chat-id" } });
+  const own = withClients({ app: { mode: "agent", project: "work", side_models: ["commons-task"], limits: { rpm: 5 } }, openwebui: { token: "ow-token-0002", mode: "chat", project: "home", side_models: [] } });
+  expect(appProfile(own)).toEqual({ name: "app", profile: { mode: "chat", project: "work", side_models: ["commons-task"], limits: { rpm: 5 }, session_header: "x-commons-chat-id" } });
+  expect(appProfile(withClients({ app: { mode: "chat", project: "p", side_models: [], session_header: "x-tab" } })).profile.session_header).toBe("x-tab");
+  expect(appProfileState(own)).toEqual({ present: true, project: "work", openwebui: { present: true, project: "home" }, shared: false });
+  const same = withClients({ app: { mode: "chat", project: "home", side_models: [] }, openwebui: { token: "ow-token-0002", mode: "chat", project: "home", side_models: [] } });
+  expect(appProfileState(same)).toMatchObject({ present: true, shared: true });
+  expect(appProfileState(withClients({ app: { mode: "chat", project: "home", side_models: [] } }))).toEqual({ present: true, project: "home", openwebui: { present: false, project: null }, shared: null });
+  // matchProfile never reaches a profile without a token
+  expect(matchProfile(own, { authorization: "Bearer undefined" })).toBeNull();
+  expect(matchProfile(own, {})).toBeNull();
+});
+
+test("appProfile: the built-in takes clients.openwebui's project; personal when openwebui is absent or sets none", () => {
+  const home = withClients({ openwebui: { token: "ow-token-0002", mode: "chat", project: "home", side_models: [] } });
+  expect(appProfile(home).profile.project).toBe("home");
+  expect(appProfileState(home)).toEqual({ present: false, project: "home", openwebui: { present: true, project: "home" }, shared: true });
+  expect(appProfile(withClients({})).profile.project).toBe("personal");
+  expect(appProfileState(withClients({}))).toEqual({ present: false, project: "personal", openwebui: { present: false, project: null }, shared: null });
+  const none = withClients({ openwebui: { token: "ow-token-0002", mode: "agent", side_models: [] } });
+  expect(appProfile(none).profile.project).toBe("personal");
+  expect(appProfileState(none)).toMatchObject({ present: false, openwebui: { present: true, project: null }, shared: false });
 });

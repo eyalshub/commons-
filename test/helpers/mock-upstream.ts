@@ -18,7 +18,7 @@ import type { WorkerDeps } from "../../src/memory/worker.ts";
 import { ownSecrets } from "../../src/profiles.ts";
 import { RecordStore, type TypedError } from "../../src/record.ts";
 import { startRun } from "../../src/runs.ts";
-import { createServer, type ServerDeps } from "../../src/server.ts";
+import { appChat, createServer, type ServerDeps } from "../../src/server.ts";
 import { createTools } from "../../src/tools/server.ts";
 import type { Runner } from "../../src/tools/reach/reach.ts";
 import type { Cookbook } from "../../src/tools/cookbook/cookbook.ts";
@@ -226,7 +226,7 @@ ${m.content}`) : null);
   if (reader && opts.uiDir) warmUp(reader); // as serve does
   if (opts.uiDir)
     deps.dashboard = dashboard = createDashboard({
-      config, catalog: deps.catalog, db, store, memory: memories, event: sink.event, port, uiDir: opts.uiDir, runId: run.id, ...(opts.worker ? { worker: opts.worker } : {}), ...(reader ? { reader } : {}),
+      config, catalog: deps.catalog, db, store, memory: memories, event: sink.event, port, uiDir: opts.uiDir, runId: run.id, chat: appChat(deps), ...(opts.worker ? { worker: opts.worker } : {}), ...(reader ? { reader } : {}),
     });
   return {
     base: `http://127.0.0.1:${port}`,

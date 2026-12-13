@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   createServer as createHttpServer,
+  type IncomingHttpHeaders,
   type IncomingMessage,
   type Server,
   type ServerResponse,
@@ -28,7 +29,7 @@ import {
 import { errorBody } from "./errors.ts";
 import type { EventInput } from "./events.ts";
 import { Cooldowns, pickFallback, type Attempt } from "./fallback.ts";
-import { forward } from "./forward.ts";
+import { forward, type Sink } from "./forward.ts";
 import {
   conversationIdOf,
   firstPersonText,
@@ -36,7 +37,7 @@ import {
   type Identity,
 } from "./identity.ts";
 import { checkClient, RateWindow } from "./client-limits.ts";
-import { matchProfile, uiMemory } from "./profiles.ts";
+import { matchProfile, uiMemory, type Matched } from "./profiles.ts";
 import type { RecordStore, RequestRecord, TypedError } from "./record.ts";
 import type { RouteTier } from "./route-rules.ts";
 import { AUTO_ALIAS, readAgentAsked, route as routeModel, unbindFailed } from "./router.ts";
@@ -73,6 +74,20 @@ export type ServerDeps = {
   spendWarned?: string; // M10.5 §2.3: the local day spend.warn was written for, so it is written once a day per process
 };
 const HOOK_ROUTE = "/v1/hooks/claude-code";
+
+// what the app chat route learns from the pipeline (Commons App G2); the fields come with Task 7
+export type RouteFact = Record<string, never>;
+export type MemoryFact = Record<string, never>;
+export type DoneFact = Record<string, never>;
+/** One app chat request run through `handle` in-process (G1): the profile, headers and body stand in for the inbound request's; the answer goes to `sink`. */
+export type AppCall = {
+  matched: Matched;
+  headers: IncomingHttpHeaders;
+  body: string;
+  sink: Sink;
+  facts: { route(f: RouteFact): void; memory(f: MemoryFact): void; done(f: DoneFact): void };
+};
+export type AppChat = (req: IncomingMessage, res: ServerResponse, call: AppCall) => Promise<void>;
 
 const BODY_LIMIT = 20 * 1024 * 1024;
 const JSON_HDR = { "content-type": "application/json" };
@@ -426,8 +441,12 @@ async function handle(
   log: Log,
   req: IncomingMessage,
   res: ServerResponse,
+  app?: AppCall, // the app chat route (G1): POST /v1/chat/completions under app.matched; refusals still go to res as JSON
 ): Promise<void> {
-  let url = (req.url ?? "").split("?")[0]!;
+  // with app, the dashboard's cookie, origin and host stay here: only app.headers are read and forwarded
+  const hdrs = app?.headers ?? req.headers;
+  const method = app ? "POST" : req.method;
+  let url = app ? "/v1/chat/completions" : (req.url ?? "").split("?")[0]!;
   // /p/<provider>/v1/...: the same routes scoped to one provider (M6.5); the name never reaches a path or file
   const prefixed = /^\/p\/([a-z0-9_-]+)(\/v1\/.*)$/i.exec(url);
   const scope = prefixed?.[1];
@@ -449,29 +468,29 @@ async function handle(
     });
     reply(res, format, status, code, message);
   };
-  if (req.method === "GET" && url === "/health") {
+  if (method === "GET" && url === "/health") {
     res.writeHead(200, JSON_HDR);
     return void res.end('{"ok":true}');
   }
   // a browser page (cross-site POST or DNS rebinding) always sends Origin; agents and chat UI backends never do. The dashboard is routed before this.
-  if (req.headers.origin !== undefined)
+  if (hdrs.origin !== undefined)
     return refuse(
-      ROUTES[url]?.format ?? (req.headers["anthropic-version"] ? "anthropic" : "openai"),
+      ROUTES[url]?.format ?? (hdrs["anthropic-version"] ? "anthropic" : "openai"),
       403,
       "origin",
       "a request from a browser page is refused: call Commons from an agent or a chat UI's server",
     );
   // the token only picks a profile; it is never forwarded, stored or logged
-  const matched = matchProfile(deps.config, req.headers);
-  if (deps.config.require_token && !matched) {
+  const matched = app ? app.matched : matchProfile(deps.config, hdrs);
+  if (!app && deps.config.require_token && !matched) {
     const format: Format =
       ROUTES[url]?.format ??
-      (req.headers["anthropic-version"] ? "anthropic" : "openai");
+      (hdrs["anthropic-version"] ? "anthropic" : "openai");
     deps.event?.({
       kind: "auth",
       code: "auth",
       owner: "client",
-      message: `no client profile matches the token of ${req.method} ${url}`,
+      message: `no client profile matches the token of ${method} ${url}`,
     });
     return reply(
       res,
@@ -481,18 +500,18 @@ async function handle(
       "a client profile token is required (require_token)",
     );
   }
-  if (req.method === "POST" && url === HOOK_ROUTE)
+  if (method === "POST" && url === HOOK_ROUTE)
     return hook(deps, req, res, matched);
   if (scope !== undefined && !Object.hasOwn(deps.config.providers, scope))
     return refuse(
       ROUTES[url]?.format ??
-        (req.headers["anthropic-version"] ? "anthropic" : "openai"),
+        (hdrs["anthropic-version"] ? "anthropic" : "openai"),
       404,
       "not_found",
       `no provider named ${scope}`,
     );
-  if (req.method === "GET" && url === "/v1/models") {
-    const listFormat = req.headers["anthropic-version"]
+  if (method === "GET" && url === "/v1/models") {
+    const listFormat = hdrs["anthropic-version"]
       ? "anthropic"
       : "openai";
     res.writeHead(200, JSON_HDR);
@@ -504,13 +523,13 @@ async function handle(
       ),
     );
   }
-  const route = req.method === "POST" ? ROUTES[url] : undefined;
+  const route = method === "POST" ? ROUTES[url] : undefined;
   if (!route)
     return refuse(
       "anthropic",
       404,
       "not_found",
-      `no route for ${req.method} ${url}`,
+      `no route for ${method} ${url}`,
     );
   const { format, endpoint } = route;
   const t0 = Date.now();
@@ -519,7 +538,7 @@ async function handle(
   const since = (start: number) => performance.now() - start;
 
   // 1. parse
-  const raw = await readBody(req);
+  const raw = app ? app.body : await readBody(req);
   if (raw === null)
     return refuse(
       format,
@@ -549,7 +568,7 @@ async function handle(
   // 2. identity, 3. route
   const identityStart = performance.now();
   const chat = matched?.profile.mode === "chat" ? matched.profile : null;
-  let identity = identify(req.headers, body, format, matched);
+  let identity = identify(hdrs, body, format, matched);
   const delta = deltaOf(
     body,
     format,
@@ -812,7 +831,7 @@ async function handle(
     if (!res.writableFinished) ac.abort();
   });
   const headers: Record<string, string> = {};
-  for (const [k, v] of Object.entries(req.headers))
+  for (const [k, v] of Object.entries(hdrs))
     if (typeof v === "string" && k !== "x-api-key" && k !== "authorization")
       headers[k] = v;
   const commonsMs = Math.ceil(since(arrival));
@@ -839,7 +858,7 @@ async function handle(
           ? undefined
           : identity.conversationId,
     },
-    res,
+    app?.sink ?? res,
   );
   const served = captured.attempts.length && fallback ? fallback : resolved; // the attempt that answered
   // a bound commons-auto model that answered 400/401/402/403/404 would fail every turn of this chat for 24 h: drop the binding
@@ -985,6 +1004,22 @@ async function handle(
   if (captured.parseFault) log(captured.parseFault, ids);
 }
 
+/** A throw out of `handle`: logged, then the response ends (a 500 when nothing was sent yet). */
+function failed(log: Log, res: ServerResponse, e: unknown): void {
+  const err = typed(e, "server.internal");
+  log(err);
+  if (err.code === "client.aborted") return; // nobody is listening
+  if (!res.headersSent)
+    reply(res, "anthropic", 500, "internal_error", "unexpected failure");
+  else res.end();
+}
+
+/** The app chat route's entry into the /v1 pipeline (G1): `handle` with `call`, errors handled as the gateway handles its own. */
+export function appChat(deps: ServerDeps): AppChat {
+  const log = deps.log ?? defaultLog;
+  return (req, res, call) => handle(deps, log, req, res, call).catch((e) => failed(log, res, e));
+}
+
 /** The gateway: POST /v1/messages, /v1/messages/count_tokens, /v1/chat/completions; GET /health, /v1/models; each /v1 route also under /p/<provider>; /_commons/ when deps.dashboard is set; /tools when deps.tools is set. Not listening yet. */
 export function createServer(deps: ServerDeps): Server {
   const log = deps.log ?? defaultLog;
@@ -1002,14 +1037,7 @@ export function createServer(deps: ServerDeps): Server {
           .handle(req, res)
           .then((done) => (done ? undefined : handle(deps, log, req, res)))
       : handle(deps, log, req, res)
-    ).catch((e) => {
-      const err = typed(e, "server.internal");
-      log(err);
-      if (err.code === "client.aborted") return; // nobody is listening
-      if (!res.headersSent)
-        reply(res, "anthropic", 500, "internal_error", "unexpected failure");
-      else res.end();
-    });
+    ).catch((e) => failed(log, res, e));
   });
   // keep idle sockets open longer than a heavy tool round (~5 min) and client pools reuse them (aiohttp, Open WebUI: 15 s); Node's 5 s default cut a reused socket ("Server disconnected")
   server.keepAliveTimeout = 310_000;

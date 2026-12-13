@@ -196,6 +196,15 @@ timezone: Asia/Jerusalem
   expect(loadConfig(write(clients), { A: "k" }, { allowMissingKeys: true }).clients.claude!.token).toBe("");
 });
 
+test("clients.app may omit token; another profile without token is refused", () => {
+  const c = loadConfig(write(`${base}clients:\n  app: { mode: chat, project: home }\n`), { A: "k" });
+  expect(c.clients.app).toEqual({ mode: "chat", project: "home", side_models: [] });
+  expect(ownSecrets(c)).toEqual(["k"]); // no token to mask
+  expect(() => loadConfig(write(`${base}clients:\n  openwebui: { mode: chat }\n`), { A: "k" })).toThrow(/clients\.openwebui\.token: .*only clients\.app/);
+  // app with a token is still held to the 16-character rule
+  expect(() => loadConfig(write(`${base}clients:\n  app: { token: short }\n`), { A: "k" })).toThrow(/clients\.app\.token: must be at least 16 characters/);
+});
+
 test("clients.<name>.limits: daily_usd and rpm parse; absent = no cap; negative or zero refused", () => {
   const base = "providers:\n  a: { kind: anthropic, key: $A }\n";
   const env = { A: "k", H: "hermes-token-0123456789" };

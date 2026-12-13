@@ -154,7 +154,7 @@ export type BackupConfig = { dir: string | null; keep: number };
 export type SpendConfig = { warn_usd: number | null; hard_usd: number | null };
 /** A client known by its token (M6 §6.1); project defaults to "personal" in chat mode (D3). */
 export type ClientProfile = {
-  token: string;
+  token?: string; // absent only for clients.app, which /v1 can therefore never select
   mode: "chat" | "agent";
   project?: string;
   side_models: string[];
@@ -268,7 +268,7 @@ const schema = z
       .record(
         z
           .object({
-            token: z.string(),
+            token: z.string().optional(), // only clients.app (Commons App, reached through the dashboard session) may omit it
             mode: z.enum(["chat", "agent"]).default("agent"),
             project: z.string().optional(),
             side_models: z.array(z.string()).default([]),
@@ -287,6 +287,11 @@ const schema = z
             p.mode === "chat" ? { ...p, project: p.project ?? "personal" } : p,
           ),
       )
+      .superRefine((clients, ctx) => {
+        for (const [name, p] of Object.entries(clients))
+          if (name !== "app" && p.token === undefined)
+            ctx.addIssue({ code: z.ZodIssueCode.custom, path: [name, "token"], message: "required (only clients.app may omit it)" });
+      })
       .default({}),
     require_token: z.boolean().default(false),
     timezone: z
@@ -601,7 +606,7 @@ export function loadConfig(
   );
   // the masker replaces every literal occurrence of a token, so a short one ("chat") would mask ordinary words; "" only from an unset $NAME in a read-only command
   for (const [name, p] of Object.entries(config.clients))
-    if (p.token.length < 16 && !(opts.allowMissingKeys && p.token === ""))
+    if (p.token !== undefined && p.token.length < 16 && !(opts.allowMissingKeys && p.token === ""))
       throw new ConfigError(
         `clients.${name}.token: must be at least 16 characters`,
       );

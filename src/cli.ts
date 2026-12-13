@@ -35,7 +35,7 @@ import { RecordStore, type TypedError } from "./record.ts";
 import { startRun } from "./runs.ts";
 import { Cooldowns } from "./fallback.ts";
 import { backupDb } from "./backup.ts";
-import { createServer, type ServerDeps } from "./server.ts";
+import { appChat, createServer, type ServerDeps } from "./server.ts";
 import { createTools } from "./tools/server.ts";
 import { execFileRunner } from "./tools/reach/reach.ts";
 import { openCookbook } from "./tools/cookbook/cookbook.ts";
@@ -221,7 +221,7 @@ function serve(): void {
     const port = (server.address() as AddressInfo).port;
     // the dashboard lives on this listener only (§10.1); its Host check needs the bound port
     deps.dashboard = createDashboard({
-      config, catalog, db, store, memory: context.store, event: sink.event, port, runId, reader, ...(dashboardWorker ? { worker: dashboardWorker } : {}),
+      config, catalog, db, store, memory: context.store, event: sink.event, port, runId, reader, chat: appChat(deps), ...(dashboardWorker ? { worker: dashboardWorker } : {}),
       uiDir: fileURLToPath(new URL("../ui", import.meta.url)),
     });
     console.log(

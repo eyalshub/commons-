@@ -10,14 +10,17 @@ import { digest } from "../profiles.ts";
 import type { MemoryStore } from "../memory/store.ts";
 import type { WorkerDeps } from "../memory/worker.ts";
 import type { RecordStore } from "../record.ts";
+import type { AppChat } from "../server.ts";
 import { writeRoutes } from "./actions.ts";
 import { ApiError, Download, readRoutes, type Route } from "./api.ts";
+import { chatRoute } from "./chat.ts";
 import type { Reader } from "./reader.ts";
 
 export type DashboardDeps = {
   config: Config; catalog: Catalog; db: DatabaseSync; store: RecordStore; memory: MemoryStore;
   event: (e: EventInput) => void; port: number; uiDir: string; worker?: WorkerDeps; runId: string;
   reader?: Reader; // stage 3c: GETs run on it, off the request path; without one (a :memory: db) they run inline
+  chat?: AppChat; // Commons App G1: POST /chat runs the /v1 pipeline in-process; serve wires it
 };
 export type Dashboard = { handle(req: IncomingMessage, res: ServerResponse): Promise<boolean>; oneTimeToken(): string };
 
@@ -29,7 +32,7 @@ const BODY_LIMIT = 1024 * 1024;
 const BUDGET_MS = 150;
 const OVERVIEW_BUDGET_MS = 300;
 // §10.5, on every response under /_commons/
-const SECURITY = {
+export const SECURITY = {
   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
@@ -40,7 +43,7 @@ const TYPES: Record<string, string> = {
 };
 
 /** GETs answered on the main thread, not the reader. */
-const MAIN_THREAD = new Set(["/memories/preview", "/estimate"]);
+const MAIN_THREAD = new Set(["/memories/preview", "/estimate", "/app"]);
 
 /** A route path ("/conversations/:id") as a matcher; routes without parameters are tried first, so "memories/preview" wins over "memories/:id". */
 export function compile(routes: Route[]) {
@@ -127,6 +130,13 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
   const json = (res: ServerResponse, status: number, value: unknown) => send(res, status, { "content-type": "application/json", "cache-control": "no-store" }, JSON.stringify(value));
   const fail = (res: ServerResponse, status: number, message: string) => json(res, status, { error: message });
 
+  const failed = (res: ServerResponse, e: unknown) => {
+    if (e instanceof ApiError) return fail(res, e.status, e.message);
+    deps.event({ kind: "error", code: "dashboard.failed", owner: "commons", retry: "unknown", message: e instanceof Error ? e.message : String(e) });
+    if (res.headersSent) res.end();
+    else fail(res, 500, "unexpected failure");
+  };
+
   const hasSession = (req: IncomingMessage) =>
     (req.headers.cookie ?? "").split(";").some((c) => {
       const [k, v] = c.trim().split("=");
@@ -143,6 +153,16 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
     }
     if (!hasSession(req)) return fail(res, 401, "no dashboard session: open the URL commons serve printed");
     const sub = path.slice(API.length) || "/";
+    // a model call streams for minutes: not a timed route, and its refusals before the stream are JSON
+    if (method === "POST" && sub === "/chat") {
+      if (!deps.chat) return fail(res, 503, "chat is not wired");
+      try {
+        await chatRoute(deps, req, res, await readJson(req));
+      } catch (e) {
+        failed(res, e);
+      }
+      return;
+    }
     let found: { route: Route; params: Record<string, string> } | undefined;
     for (const { route, re, names } of routes) {
       const m = route.method === method ? re.exec(sub) : null;
@@ -167,11 +187,7 @@ export function createDashboard(deps: DashboardDeps): Dashboard {
         send(res, 200, { "content-type": out.contentType, "cache-control": "no-store", ...(out.filename ? { "content-disposition": `attachment; filename="${out.filename}"` } : {}) }, out.body);
       else json(res, 200, out);
     } catch (e) {
-      if (e instanceof ApiError) fail(res, e.status, e.message);
-      else {
-        deps.event({ kind: "error", code: "dashboard.failed", owner: "commons", retry: "unknown", message: e instanceof Error ? e.message : String(e) });
-        fail(res, 500, "unexpected failure");
-      }
+      failed(res, e);
     } finally {
       // every API call is timed; over its budget it is also a slow_query (§11.1)
       const ms = Math.round(performance.now() - start);

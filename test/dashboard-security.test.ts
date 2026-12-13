@@ -162,6 +162,35 @@ test("POST without application/json or with another Origin → 403; GET routes n
   expect(counts(c.db)).toEqual(before);
 });
 
+test("POST /chat refuses: no session 401, another Origin 403, another Host 403, text/plain 403, a bad body 400, and no upstream call is made", async () => {
+  const c = await start();
+  const cookie = await login(c);
+  const origin = `http://127.0.0.1:${c.port}`;
+  const ok = JSON.stringify({ chat_id: "tab_abc12345", model: "sonnet", messages: [{ role: "user", content: "hi" }] });
+  const post = (headers: Record<string, string>, body = ok) => call(c.port, "/_commons/api/v1/chat", { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+  expect((await post({ origin })).status).toBe(401); // no session
+  expect((await post({ cookie, origin: "http://evil.example" })).status).toBe(403);
+  expect((await post({ cookie })).status).toBe(403); // no Origin
+  expect((await post({ cookie, origin: "http://evil.example:1", host: "evil.example:1" })).status).toBe(403);
+  expect((await post({ cookie, origin, "content-type": "text/plain" })).status).toBe(403);
+  const bad = async (body: unknown, path: RegExp) => {
+    const r = await post({ cookie, origin }, body === undefined ? "" : JSON.stringify(body));
+    expect(r.status).toBe(400);
+    expect(JSON.parse(r.text).error).toMatch(path);
+  };
+  const base = JSON.parse(ok);
+  await bad({ ...base, chat_id: "short" }, /^chat_id: /);
+  await bad({ ...base, chat_id: "../../etc/passwd" }, /^chat_id: /);
+  await bad({ ...base, messages: [] }, /^messages: /);
+  await bad({ ...base, messages: [{ role: "system", content: "x" }] }, /^messages\.0\.role: /);
+  await bad({ ...base, messages: [{ role: "user", content: "hi" }, { role: "assistant", content: "yo" }] }, /^messages: .*user/);
+  await bad({ ...base, stream: false }, /body|stream/); // strict: no other field
+  await bad(undefined, /^chat_id: /); // an empty body is an empty object
+  expect((await post({ cookie, origin }, "{")).status).toBe(400);
+  expect((await post({ cookie, origin }, JSON.stringify({ ...base, messages: [{ role: "user", content: "x".repeat(1024 * 1024 + 1) }] }))).status).toBe(413);
+  expect(c.mock.calls).toHaveLength(0);
+});
+
 test("every response carries the CSP, nosniff, no-referrer; API responses no-store", async () => {
   const c = await start();
   const cookie = await login(c);

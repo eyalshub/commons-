@@ -13,6 +13,7 @@ import { baselineModel, classifierTable, graderAgreement, hasLadder, jevSummary,
 import { addDays, dayStart, spentTodayAll } from "./spend.ts";
 import { sensorAlerts, sensorCounters } from "./sensors.ts";
 import { todayIn } from "../time.ts";
+import { appProfileState } from "../profiles.ts";
 
 export type Route = { method: "GET" | "POST"; path: string /* "/conversations/:id" */; handle(params: Record<string, string>, query: URLSearchParams, body: unknown): unknown };
 
@@ -212,6 +213,7 @@ export function readRoutes(deps: DashboardDeps): Route[] {
     }),
     // M10.6 §7: baseline files from measure.baselines_dir, by name only (no path from the client)
     get("/baselines", () => ({ items: listBaselines(resolve(deps.config.measure.baselines_dir)) })),
+    get("/app", () => appProfileState(deps.config)), // the Commons App profile's state for Settings and the chat warning (§10a); never a token
     get("/baselines/:name", ({ name }) => {
       if (!BASELINE_NAME.test(name!)) throw new ApiError(400, "name: not a baseline file name (YYYY-MM-DD-<label>.json)");
       return found(readBaseline(resolve(deps.config.measure.baselines_dir), name!), `baseline ${name}`);
