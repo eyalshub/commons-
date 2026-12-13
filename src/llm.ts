@@ -7,7 +7,7 @@ export type OwnCallDeps = {
   catalog: Catalog; store: RecordStore; conversationId: string; log: (e: TypedError) => void; reflectionRunId?: string;
   purposePrefix?: string; // M6: "dashboard." on a dashboard action's calls, so the daily spend cap counts them (dashboard-api.md §3)
 };
-export type Completion = { text: string; usage: Usage; model: string; ms: number; costUsd: number | null; servedProvider: string; toolCalls?: number };
+export type Completion = { text: string; usage: Usage; model: string; ms: number; costUsd: number | null; servedProvider: string; toolCalls?: number; stopReason?: string | null };
 /** send's answer also names the row it wrote (an eval arm hides exactly that row); a thrown failure carries it as `requestId` too. */
 export type Sent = Completion & { requestId?: string };
 /** Conversation row for own calls not tied to a client conversation; the first write creates it with client "commons". */
@@ -28,7 +28,7 @@ type Call = {
   compareGroup?: string;
   check: (body: Obj) => boolean; // false: a 2xx without the expected shape, recorded as upstream.bad_response
 };
-type Outcome = { body: unknown; usage: Usage; error: TypedError | null; ms: number; costUsd: number | null; servedProvider: string; requestId?: string };
+type Outcome = { body: unknown; usage: Usage; error: TypedError | null; ms: number; costUsd: number | null; servedProvider: string; requestId?: string; stopReason?: string | null };
 
 const num = (v: unknown): number | null => (typeof v === "number" ? v : null);
 const nullUsage = (): Usage => ({ input: null, output: null, cache_read: null, cache_write: null });
@@ -108,7 +108,7 @@ async function call(deps: OwnCallDeps, c: Call): Promise<Outcome> {
   } catch (e) {
     deps.log({ code: "record.write_failed", owner: "commons", retry: "unknown", message: e instanceof Error ? e.message : String(e) });
   }
-  return out;
+  return { ...out, stopReason };
 }
 
 type Run = { requested: string; body: Obj; purpose: string; timeoutMs: number; signal?: AbortSignal; compareGroup?: string };
@@ -139,20 +139,25 @@ async function run(deps: OwnCallDeps, r: Resolved, req: Run): Promise<Sent> {
   const toolCalls: number = anthropic
     ? (Array.isArray(body.content) ? body.content : []).filter((b: Obj) => b.type === "tool_use").length
     : Array.isArray(body.choices?.[0]?.message?.tool_calls) ? body.choices[0].message.tool_calls.length : 0;
-  return { text, usage: out.usage, model: r.model, ms: out.ms, costUsd: out.costUsd, servedProvider: out.servedProvider, requestId: out.requestId, toolCalls };
+  return { text, usage: out.usage, model: r.model, ms: out.ms, costUsd: out.costUsd, servedProvider: out.servedProvider, requestId: out.requestId, toolCalls, stopReason: out.stopReason };
+}
+
+// shortcut: reasoning "off" is sent only to OpenRouter (its unified `reasoning` field); add a provider's own switch when a classifier runs elsewhere
+function reasoningOff(r: Resolved, reasoning: "off" | undefined): Obj {
+  return reasoning === "off" && r.provider.url?.includes("openrouter.ai") ? { reasoning: { effort: "none" } } : {};
 }
 
 /** One non-streamed completion on a catalog model; `system: ""` sends no system prompt. Throws an Error carrying the TypedError fields on any failure; a row is written either way. */
 export async function complete(
   deps: OwnCallDeps,
-  req: { model: string; system: string; user: string; maxTokens: number; purpose: "judge" | "route_judge" | "reflection" | "compare" | "route" | "benchmark.review"; timeoutMs: number; signal?: AbortSignal; compareGroup?: string },
+  req: { model: string; system: string; user: string; maxTokens: number; purpose: "judge" | "route_judge" | "reflection" | "compare" | "route" | "benchmark.review"; timeoutMs: number; signal?: AbortSignal; compareGroup?: string; reasoning?: "off" },
 ): Promise<Sent> {
   const r = deps.catalog.resolve(req.model, "anthropic"); // the format only matters for passthrough names; memory models are catalog names
   const user = { role: "user", content: req.user };
   const body =
     r.provider.kind === "anthropic"
       ? { model: r.model, max_tokens: req.maxTokens, ...(req.system ? { system: req.system } : {}), messages: [user] }
-      : { model: r.model, max_tokens: req.maxTokens, messages: req.system ? [{ role: "system", content: req.system }, user] : [user] };
+      : { model: r.model, max_tokens: req.maxTokens, messages: req.system ? [{ role: "system", content: req.system }, user] : [user], ...reasoningOff(r, req.reasoning) };
   return run(deps, r, { requested: req.model, body, purpose: req.purpose, timeoutMs: req.timeoutMs, signal: req.signal, compareGroup: req.compareGroup });
 }
 

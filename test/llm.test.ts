@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { Catalog } from "../src/catalog.ts";
 import type { Config } from "../src/config.ts";
 import { openDb } from "../src/db.ts";
+import { classifyLadder } from "../src/classify.ts";
 import { COMMONS_CONVERSATION, complete, embed, type OwnCallDeps, send } from "../src/llm.ts";
 import { RecordStore, type TypedError } from "../src/record.ts";
 import { toOpenAIRequest } from "../src/translate/openai.ts";
@@ -18,7 +19,7 @@ const JSON_HDR = { "content-type": "application/json" };
 
 let server: Server;
 let url = "";
-let mode: "ok" | "hang" | "429" | "500" | "sse" | "empty" = "ok";
+let mode: "ok" | "hang" | "429" | "500" | "sse" | "empty" | "length" | "no_reasoning_off" = "ok";
 const calls: Call[] = [];
 
 beforeAll(async () => {
@@ -37,6 +38,10 @@ beforeAll(async () => {
         res.writeHead(429, JSON_HDR);
         return res.end(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "slow down" } }));
       }
+      if (mode === "no_reasoning_off" && body.reasoning) {
+        res.writeHead(400, JSON_HDR); // a model where reasoning is mandatory
+        return res.end(JSON.stringify({ error: { message: "Reasoning is mandatory for this endpoint and cannot be disabled." } }));
+      }
       if (mode === "500") {
         res.writeHead(500, JSON_HDR);
         return res.end(JSON.stringify({ error: { message: "boom" } }));
@@ -53,7 +58,7 @@ beforeAll(async () => {
         return res.end(JSON.stringify({ object: "list", data: [{ object: "embedding", index: 0, embedding: [0.1, 0.2, 0.3] }], model: body.model, ...orProvider, usage: { prompt_tokens: 4, total_tokens: 4, ...or } }));
       if (call.url.endsWith("/chat/completions"))
         return res.end(
-          JSON.stringify({ id: "chatcmpl_1", object: "chat.completion", model: body.model, choices: [{ index: 0, message: { role: "assistant", content: "same" }, finish_reason: "stop" }], ...orProvider, usage: { prompt_tokens: 12, completion_tokens: 3, ...or } }),
+          JSON.stringify({ id: "chatcmpl_1", object: "chat.completion", model: body.model, choices: [{ index: 0, message: { role: "assistant", content: mode === "length" ? "" : "same" }, finish_reason: mode === "length" ? "length" : "stop" }], ...orProvider, usage: { prompt_tokens: 12, completion_tokens: 3, ...or } }),
         );
       res.end(
         JSON.stringify({ id: "msg_1", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: "conflict" }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }),
@@ -109,7 +114,7 @@ const judge = { system: "You compare memories.", user: "<data>a</data>", maxToke
 test("complete on an anthropic model: non-stream body {model,max_tokens,system,messages:[user]}; text and usage captured; one request row origin commons purpose judge, conversation cv_commons, turn_id null", async () => {
   const { deps, store } = setup();
   const out = await complete(deps, { model: "claude-haiku-4-5", ...judge });
-  expect(out).toEqual({ text: "conflict", usage: { input: 10, output: 2, cache_read: 0, cache_write: 0 }, model: "claude-haiku-4-5", ms: expect.any(Number), costUsd: null, servedProvider: "anthropic", requestId: expect.any(String), toolCalls: 0 }); // M11: complete keeps the row id
+  expect(out).toEqual({ text: "conflict", usage: { input: 10, output: 2, cache_read: 0, cache_write: 0 }, model: "claude-haiku-4-5", ms: expect.any(Number), costUsd: null, servedProvider: "anthropic", requestId: expect.any(String), toolCalls: 0, stopReason: "end_turn" }); // M11: complete keeps the row id
   expect(calls).toHaveLength(1);
   expect(calls[0]!.url).toBe("/v1/messages");
   expect(calls[0]!.body).toEqual({ model: "claude-haiku-4-5", max_tokens: 64, system: judge.system, messages: [{ role: "user", content: judge.user }] });
@@ -331,4 +336,31 @@ test("a failed row write after the call is logged, not thrown: complete answers,
   expect(c.requestId).toBeUndefined();
   expect(logs.filter((l) => l.code === "record.write_failed")).toHaveLength(2);
   vi.restoreAllMocks();
+});
+
+test('reasoning "off" sends reasoning.effort none to OpenRouter only; the Completion carries the stop reason', async () => {
+  const { deps } = setup();
+  const out = await complete(deps, { model: "openai/gpt-5-mini", ...judge, reasoning: "off" });
+  expect(calls[0]!.body.reasoning).toEqual({ effort: "none" });
+  expect(out.stopReason).toBe("stop");
+  await complete(deps, { model: "gpt-5-mini", ...judge, reasoning: "off" });
+  expect(calls[1]!.body).not.toHaveProperty("reasoning");
+  await complete(deps, { model: "openai/gpt-5-mini", ...judge });
+  expect(calls[2]!.body).not.toHaveProperty("reasoning");
+});
+
+const ROUTING = { fallback: true, classifier: "openai/gpt-5-mini" } as Config["routing"];
+
+test("classifier: reasoning off; a model that refuses it (400) is asked once more without it", async () => {
+  const { deps } = setup();
+  mode = "no_reasoning_off";
+  await classifyLadder(deps, ROUTING, "hi");
+  expect(calls.map((c) => c.body.reasoning ?? null)).toEqual([{ effort: "none" }, null]);
+});
+
+test("classifier: an answer cut at the token cap logs route.classifier_truncated and is null", async () => {
+  const { deps, logs } = setup();
+  mode = "length";
+  expect(await classifyLadder(deps, ROUTING, "hi")).toBeNull();
+  expect(logs.map((l) => l.code)).toContain("route.classifier_truncated");
 });

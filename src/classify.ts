@@ -182,20 +182,28 @@ async function ask<T>(
   text: string,
   parse: (t: string) => T | null,
 ): Promise<(T & { requestId?: string }) | null> {
+  const model = routing.classifier ?? "deepseek/deepseek-v4-flash";
+  const req = {
+    model,
+    system,
+    user: text.slice(
+      0,
+      routing.classifier_max_chars ?? CLASSIFIER_DEFAULTS.max_chars,
+    ),
+    maxTokens: 300, // room left for a model that reasons anyway; the answer itself is ~30 tokens
+    purpose: "route" as const,
+    timeoutMs:
+      routing.classifier_timeout_ms ?? CLASSIFIER_DEFAULTS.timeout_ms,
+  };
   try {
-    const out = await complete(own, {
-      model: routing.classifier ?? "deepseek/deepseek-v4-flash",
-      system,
-      user: text.slice(
-        0,
-        routing.classifier_max_chars ?? CLASSIFIER_DEFAULTS.max_chars,
-      ),
-      maxTokens: 300,
-      purpose: "route",
-      timeoutMs:
-        routing.classifier_timeout_ms ?? CLASSIFIER_DEFAULTS.timeout_ms,
-    });
+    // reasoning off: a reasoning classifier spends the token cap thinking and answers nothing.
+    // A model where reasoning is mandatory answers 400 to that; ask it once more as before.
+    const out = await complete(own, { ...req, reasoning: "off" }).catch((e) =>
+      e?.code === "upstream.http_400" ? complete(own, req) : Promise.reject(e),
+    );
     const parsed = parse(out.text);
+    if (!parsed && (out.stopReason === "length" || out.stopReason === "max_tokens"))
+      own.log({ code: "route.classifier_truncated", owner: "provider", retry: "never", message: `classifier ${model} hit the token cap before answering` });
     return (
       parsed && {
         ...parsed,
