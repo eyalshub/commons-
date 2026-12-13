@@ -990,3 +990,71 @@ describe("markdown", () => {
     expect([...cache.keys()]).toEqual(["# a", "b c"]);
   });
 });
+
+import { readEvents } from "../ui/lib/chat/sse.js";
+import { emptyReply, failReply, reduceReply, stopReply } from "../ui/lib/chat/reducer.js";
+import { postStream } from "../ui/lib/api.js";
+
+const deepFreeze = (o: any): any => { if (o && typeof o === "object") { Object.values(o).forEach(deepFreeze); Object.freeze(o); } return o; };
+const enc = new TextEncoder();
+const streamOf = (chunks: Uint8Array[]) => new ReadableStream<Uint8Array>({ start(c) { chunks.forEach((x) => c.enqueue(x)); c.close(); } });
+const collect = async (s: ReadableStream<Uint8Array>) => { const out = []; for await (const e of readEvents(s)) out.push(e); return out; };
+
+describe("chat stream", () => {
+  const frame = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`;
+  const delta = (d: any) => ({ choices: [{ delta: d }] });
+  const wire = (nl: string) =>
+    [`: keep-alive\n\n`, `event: commons.route\ndata: {"model":"m"}\n\n`, frame(delta({ content: "שלום" })), `data: line1\ndata: line2\n\n`, `data: [DONE]\n\n`].join("").replace(/\n/g, nl);
+  test.each(["\n", "\r\n"])("readEvents is the same at every split (%j)", async (nl) => {
+    const bytes = enc.encode(wire(nl));
+    const whole = await collect(streamOf([bytes]));
+    expect(whole.map((e) => e.event)).toEqual(["commons.route", undefined, undefined, undefined]);
+    expect(whole[1].data).toContain("שלום");
+    expect(whole[2].data).toBe("line1\nline2");
+    for (let i = 1; i < bytes.length; i++) expect(await collect(streamOf([bytes.slice(0, i), bytes.slice(i)]))).toEqual(whole);
+  });
+
+  const seq = [
+    { event: "commons.route", data: '{"model":"m"}' },
+    { event: "commons.memory", data: '{"status":"ok","items":[]}' },
+    ...["a", "b", "c"].map((t) => ({ data: JSON.stringify(delta({ content: t })) })),
+    { data: JSON.stringify(delta({ reasoning: "think" })) },
+    { data: JSON.stringify(delta({ content: "d" })) },
+    { data: "[DONE]" },
+    { event: "commons.done", data: '{"request_id":"r1","error":null}' },
+  ];
+  test("a full sequence", () => {
+    const r = seq.reduce(reduceReply, emptyReply());
+    expect(r.parts).toEqual([{ type: "text", text: "abc" }, { type: "reasoning", text: "think" }, { type: "text", text: "d" }]);
+    expect(r.status).toBe("done");
+    expect(r.done.request_id).toBe("r1");
+    expect(r.route.model).toBe("m");
+    expect(r.memory.status).toBe("ok");
+  });
+  test("done with error, garbage, stop, fail, frozen input", () => {
+    const e = reduceReply(emptyReply(), { event: "commons.done", data: '{"error":{"code":"x","message":"boom"}}' });
+    expect(e.status).toBe("error");
+    expect(e.parts).toEqual([{ type: "error", code: "x", message: "boom" }]);
+    expect(reduceReply(emptyReply(), { event: "commons.done", data: '{"error":{"code":"x"}}' }).parts[0]).toMatchObject({ message: "x" });
+    const g = reduceReply(emptyReply(), { data: "not json" });
+    expect(g).toEqual(emptyReply());
+    const s = seq.slice(0, 3).reduce(reduceReply, emptyReply());
+    expect(stopReply(s)).toMatchObject({ status: "stopped", parts: s.parts });
+    expect(stopReply(e)).toBe(e);
+    expect(failReply(emptyReply(), "net")).toMatchObject({ status: "error", parts: [{ type: "error", code: "client", message: "net" }] });
+    const frozen = deepFreeze(emptyReply());
+    expect(() => reduceReply(frozen, { data: JSON.stringify(delta({ content: "x" })) })).not.toThrow();
+    const f2 = deepFreeze(seq.slice(0, 3).reduce(reduceReply, emptyReply()));
+    expect(() => reduceReply(f2, { data: JSON.stringify(delta({ content: "x" })) })).not.toThrow();
+  });
+  test("postStream returns the body for SSE and throws ApiError otherwise", async () => {
+    const f = vi.stubGlobal;
+    f("fetch", async () => new Response("data: x\n\n", { headers: { "content-type": "text/event-stream" } }));
+    expect(await postStream("chat", {}, new AbortController().signal)).toBeInstanceOf(ReadableStream);
+    f("fetch", async () => new Response('{"error":"nope"}', { status: 403, headers: { "content-type": "application/json" } }));
+    await expect(postStream("chat", {}, new AbortController().signal)).rejects.toMatchObject({ status: 403, message: "nope" });
+    f("fetch", async () => new Response("{}", { status: 401 }));
+    await expect(postStream("chat", {}, new AbortController().signal)).rejects.toMatchObject({ status: 401 });
+    vi.unstubAllGlobals();
+  });
+});

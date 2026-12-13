@@ -34,5 +34,13 @@ export async function post(path, body) {
   return answer(await fetch(`${API}${path}`, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
 }
 
+/** POST and hand back the event stream; any other answer is an error read as in `post`. @param {string} path @param {unknown} body @param {AbortSignal} signal @returns {Promise<ReadableStream<Uint8Array>>} */
+export async function postStream(path, body, signal) {
+  const res = await fetch(`${API}${path}`, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
+  if (res.ok && res.body && res.headers.get("content-type")?.includes("text/event-stream")) return res.body;
+  await answer(res);
+  throw new ApiError(res.status, "The server did not answer with an event stream.");
+}
+
 /** A download link for a GET route (an attachment answer, such as `requests/:id?full=1`). @param {string} path */
 export const href = (path) => `${API}${path}`;
