@@ -379,7 +379,7 @@ const schema = z
         tool_result_max_chars: z.number().int().min(500).default(4000),
         jev: z
           .object({
-            key: z.string().min(1),
+            key: z.string(), // "" only from an unset $NAME in a read-only command: checked in loadConfig
             model: z.string().min(1).default("jev-1.14.0"),
             url: z
               .string()
@@ -613,6 +613,8 @@ export function loadConfig(
       throw new ConfigError(
         `clients.${name}.token: must be at least 16 characters`,
       );
+  if (config.routing.jev?.key === "" && !opts.allowMissingKeys)
+    throw new ConfigError("routing.jev.key: must not be empty");
   return config;
 }
 

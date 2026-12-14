@@ -376,6 +376,12 @@ test("routing.jev: absent stays undefined; set with only key fills every spec §
   });
 });
 
+test("routing.jev.key: unset is \"\" for read-only commands (dashboard), refused otherwise", () => {
+  expect(loadConfig(write(base + jevYaml), { A: "k" }, { allowMissingKeys: true }).routing.jev!.key).toBe("");
+  expect(() => loadConfig(write(base + jevYaml), { A: "k" })).toThrow(/TYPESAFE_API_KEY is not set/);
+  expect(() => loadConfig(write(base + "routing: { jev: { key: '' } }\n"), { A: "k" })).toThrow(/routing\.jev\.key: must not be empty/);
+});
+
 test("routing.jev: probabilities outside [0,1] and timeout_ms under 100 are rejected", () => {
   expect(() => loadConfig(write(base + "routing: { jev: { key: x, small_p: 1.2 } }\n"), { A: "k" })).toThrow(/routing\.jev\.small_p: /);
   expect(() => loadConfig(write(base + "routing: { jev: { key: x, small_p: 1.2 } }\n"), { A: "k" })).toThrow(ConfigError);
