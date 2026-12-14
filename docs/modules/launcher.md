@@ -45,3 +45,5 @@ If Stage 3 uses the helpers, a "helper down" notice can read the same ports. Any
 
 2. Run once: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-shortcuts.ps1`
 3. Click Commons on the Desktop or in the Start menu. Remove with `-Remove`.
+
+- 2026-12-14: single instance. A named mutex (`Local\CommonsLaunch`, taken with `WaitOne(0)`; an abandoned one counts as taken) makes a second launcher exit 0 at once; the running copy opens the window. Why: a double-click started 3–5 copies whose `Add-Content` calls collided ("used by another process") and dropped log lines, which is why no `helper tts` line appeared (the tts check itself answers).

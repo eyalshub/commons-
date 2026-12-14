@@ -306,7 +306,7 @@ function block(b) {
   switch (b.type) {
     case "heading": return html`<${"h" + b.level} dir="auto">${inl(b.inline)}<//>`;
     case "paragraph": return html`<p dir="auto">${inl(b.inline)}</p>`;
-    case "code": return html`<div class="md-code"><div class="md-code-bar"><span>${b.lang}</span><${Copy} text=${b.text} /></div><pre dir="ltr"><code dir="ltr">${b.text}</code></pre></div>`;
+    case "code": return html`<div class="md-code"><div class="md-code-bar" dir="ltr"><span>${b.lang}</span><${Copy} text=${b.text} /></div><pre dir="ltr"><code dir="ltr">${b.text}</code></pre></div>`;
     case "list": return b.ordered ? html`<ol start=${b.start}>${b.items.map(item)}</ol>` : html`<ul>${b.items.map(item)}</ul>`;
     case "quote": return html`<blockquote dir="auto">${b.blocks.map(block)}</blockquote>`;
     case "table": return html`<div class="md-table"><table>

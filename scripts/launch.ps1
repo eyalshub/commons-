@@ -11,6 +11,10 @@ function Test-Tcp($p) { try { $c = New-Object Net.Sockets.TcpClient; $c.Connect(
 function Wait-Until($test, $seconds) { $end = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $end) { if (& $test) { return $true }; Start-Sleep -Seconds 2 }; return [bool](& $test) }
 function Test-Docker { & docker info *> $null; $LASTEXITCODE -eq 0 }
 
+# one launcher at a time: a double-click started 3-5 copies whose Add-Content calls collided and dropped lines (2026-12-14)
+$mutex = New-Object Threading.Mutex($false, "Local\CommonsLaunch")
+try { $owned = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $owned = $true }
+if (-not $owned) { exit 0 } # the running copy opens the window
 Log "launch started"
 # 1. serve
 $health = { Test-Http "http://127.0.0.1:4000/health" }
